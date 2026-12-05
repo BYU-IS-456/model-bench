@@ -43,7 +43,7 @@ Each test prints one line per model, and a summary table at the end:
 
 - **score**: how many items the model got right.
 - **sec/item** and **worst**: the median and the longest wait for one item. For `agent`, an item is a whole question, which takes several model calls.
-- **writes tok/s**: output speed. Around 10 tokens per second is where waiting starts to feel slow.
+- **writes tok/s**: output speed.
 - **reads tok/s**: how fast the model gets through its prompt. This matters most for agents, which re-read a growing conversation on every step.
 
 The run also reports how much of the model was on a GPU. Results are appended to `bench_results.csv` (not committed), with the machine's name and processor on each row, so you can combine files from several machines.

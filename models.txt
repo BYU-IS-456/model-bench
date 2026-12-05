@@ -1,0 +1,35 @@
+# Models worth measuring, grouped by how much they ask of a machine.
+# Format: tier, then the Ollama model name. Sizes are the download size.
+# Run a tier with:  python model_bench.py --tier small --pull
+#
+# List checked against ollama.com/library on 2026-12-04. Add or remove lines freely.
+
+# small: up to about 3 GB. Should run on any recent laptop, GPU or not.
+small  qwen3:1.7b        # 1.4 GB
+small  lfm3:1.7b         # 1.1 GB
+small  bonsai-2:2b       # 0.9 GB, ternary weights
+small  bonsai-2:4b       # 1.6 GB
+small  granite4.2:3b     # 2.2 GB
+small  qwen3:4b          # 2.5 GB
+small  phi4-mini:3.8b    # 2.5 GB, no thinking
+
+# medium: about 3 to 8 GB. Wants 16 GB of RAM; slow without a GPU.
+medium bonsai-2:9b       # 3.2 GB
+medium gemma4:e2b        # 4.6 GB
+medium qwen3:8b          # 5.2 GB
+medium granite4.2:8b     # 5.3 GB
+medium gemma4:e4b        # 6.6 GB
+medium mimo-v2.6:9b      # 6.6 GB
+medium ornith-1.5:9b     # 6.6 GB
+medium gemma4:12b        # 7.7 GB
+
+# large: 14 GB and up. Wants 32 GB of RAM or more. Most of these are
+# mixture-of-experts models that use only a few billion parameters per token,
+# so they may be faster than their size suggests.
+large  gpt-oss:20b                 # 14 GB
+large  gemma4:26b                  # 16 GB, about 4B active
+large  qwen3.8:27b                 # 18 GB
+large  inkling-2-mini:26b-a5b      # 19 GB, about 5B active
+large  nemotron-3.5-lightning:30b  # 19 GB, about 3B active
+large  flint-1.1:40b-a2b           # 24 GB, about 2.5B active
+large  qwen4:35b-a3b               # 36 GB, about 3B active

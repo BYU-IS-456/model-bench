@@ -21,8 +21,9 @@ Four tests:
 Models that can think are run with thinking off and on, because thinking is
 most of the wait on a machine without a GPU.
 
-Results are printed, and appended to bench_results.csv so runs from different
-machines can be compared.
+Results are printed, and appended to bench_results.csv (one row per model and
+test) and bench_results_items.csv (one row per case, note or question), so
+runs from different machines can be compared.
 """
 
 import argparse
@@ -390,6 +391,7 @@ def test_triage(client, model, options, think, args) -> list:
         except Exception as error:
             errors += 1
             progress(f"{case['id']} error: {error}")
+            record("triage", think, case["id"], False, None, None, f"error: {error}", "/".join(expected.values()))
             continue
         runs.append(reply)
         try:
@@ -401,14 +403,17 @@ def test_triage(client, model, options, think, args) -> list:
         right = valid and answer["decision"] == expected["decision"] and answer["reason_code"] == expected["reason_code"]
         correct += right
         got = f"{answer.get('decision')}/{answer.get('reason_code')}" if valid else "invalid answer"
-        progress(f"{case['id']} {'ok   ' if right else 'WRONG'} {reply['wall_s']:5.1f}s  {got}"
+        if not valid:
+            got = f"invalid answer: {' '.join(str(reply['message'].get('content', '')).split())[:200]}"
+        record("triage", think, case["id"], right, reply["wall_s"], reply.get("eval_count"), got, "/".join(expected.values()))
+        progress(f"{case['id']} {'ok   ' if right else 'WRONG'} {reply['wall_s']:5.1f}s  {got[:80]}"
                  + ("" if right else f"  (expected {expected['decision']}/{expected['reason_code']})"))
     return [summarize("triage", think, correct, len(cases), runs, errors, {"invalid": invalid})]
 
 
 def test_notes(client, model, options, think, args) -> list:
     runs, correct, errors = [], 0, 0
-    for note, expected in NOTES:
+    for number, (note, expected) in enumerate(NOTES, start=1):
         try:
             reply = client.chat(**with_think({"model": model, "options": options, "format": NOTES_SCHEMA}, think), messages=[
                 {"role": "system", "content": NOTES_PROMPT},
@@ -418,10 +423,12 @@ def test_notes(client, model, options, think, args) -> list:
         except Exception as error:
             errors += 1
             progress(f"error: {error}")
+            record("notes", think, f"N-{number:02d}", False, None, None, f"error: {error}", expected)
             continue
         runs.append(reply)
         correct += category == expected
-        progress(f"{'ok   ' if category == expected else 'WRONG'} {reply['wall_s']:5.1f}s  {category:<11}  {note[:60]!r}")
+        record("notes", think, f"N-{number:02d}", category == expected, reply["wall_s"], reply.get("eval_count"), category, expected)
+        progress(f"{'ok   ' if category == expected else 'WRONG'} {reply['wall_s']:5.1f}s  {str(category):<11}  {note[:60]!r}")
     return [summarize("notes", think, correct, len(NOTES), runs, errors)]
 
 
@@ -429,7 +436,7 @@ def test_agent(client, model, options, think, args) -> list:
     conn = build_db()
     runs, correct, errors, model_calls, tool_calls = [], 0, 0, 0, 0
     questions = agent_questions(conn)
-    for question, expected in questions:
+    for number, (question, expected) in enumerate(questions, start=1):
         messages = [{"role": "system", "content": AGENT_PROMPT}, {"role": "user", "content": question}]
         total = {"wall_s": 0.0, "eval_count": 0}
         answer = ""
@@ -459,10 +466,12 @@ def test_agent(client, model, options, think, args) -> list:
         except Exception as error:
             errors += 1
             progress(f"error: {error}")
+            record("agent", think, f"Q-{number}", False, None, None, f"error: {error}", expected)
             continue
         runs.append(total)
         right = expected.lower() in re.sub(r"(?<=\d),(?=\d)", "", answer).lower()
         correct += right
+        record("agent", think, f"Q-{number}", right, total["wall_s"], total["eval_count"], " ".join(answer.split())[:300], expected)
         progress(f"{'ok   ' if right else 'WRONG'} {total['wall_s']:5.1f}s  {question}  ->  {' '.join(answer.split())[:90]!r}"
                  + ("" if right else f"  (expected {expected})"))
     extra = {"model_calls_avg": round(model_calls / len(questions), 1), "tool_calls_avg": round(tool_calls / len(questions), 1)}
@@ -475,7 +484,35 @@ TESTS = {"speed": test_speed, "triage": test_triage, "notes": test_notes, "agent
 
 CSV_COLUMNS = ["when", "machine", "cpu", "model", "parameters", "quantization", "gpu_percent", "num_ctx", "test", "think",
                "correct", "total", "invalid", "errors", "sec_median", "sec_max", "out_tokens_avg", "model_calls_avg",
-               "tool_calls_avg", "load_s", "ttft_s", "gen_tok_s", "prompt_tok_s", "long_prompt_tokens", "long_prompt_s"]
+               "tool_calls_avg", "memory_gb", "load_s", "ttft_s", "gen_tok_s", "prompt_tok_s", "long_prompt_tokens", "long_prompt_s"]
+
+
+ITEM_COLUMNS = ["when", "machine", "model", "test", "think", "item", "correct", "seconds", "out_tokens", "got", "expected"]
+ITEMS = []  # one entry per case, note or question, for the model being measured
+
+
+def record(test: str, think, item: str, correct: bool, seconds, out_tokens, got, expected) -> None:
+    ITEMS.append({
+        "test": test, "think": {None: "n/a", True: "on", False: "off"}[think], "item": item, "correct": int(bool(correct)),
+        "seconds": None if seconds is None else round(seconds, 1), "out_tokens": out_tokens, "got": got, "expected": expected,
+    })
+
+
+def append_csv(path: Path, columns: list, rows: list) -> None:
+    """Append rows. A file written by an older version, with different columns, is set aside first."""
+    if path.exists():
+        with open(path, newline="", encoding="utf-8") as handle:
+            header = next(csv.reader(handle), None)
+        if header != columns:
+            aside = path.with_name(f"{path.stem}.old-{datetime.now():%Y%m%d-%H%M%S}{path.suffix}")
+            path.rename(aside)
+            print(f"  {path.name} had different columns; moved it to {aside.name}")
+    new_file = not path.exists()
+    with open(path, "a", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns, extrasaction="ignore")
+        if new_file:
+            writer.writeheader()
+        writer.writerows(rows)
 
 
 def progress(text: str) -> None:
@@ -543,6 +580,7 @@ def bench_model(client, model, args, machine) -> list:
     print(f"\n=== {model}  ({details.get('parameter_size', '?')}, {details.get('quantization_level', '?')}; "
           f"can: {', '.join(capabilities) or 'unknown'}) ===", flush=True)
     rows = []
+    del ITEMS[:]
     for test in args.tests:
         if test == "agent" and "tools" not in capabilities:
             print("  agent    skipped: this model can't call tools")
@@ -564,9 +602,10 @@ def bench_model(client, model, args, machine) -> list:
         loaded = [m for m in client.call("/api/ps").get("models", []) if m.get("name") == model or m.get("model") == model]
         if loaded and loaded[0].get("size"):
             gpu = round(100 * loaded[0].get("size_vram", 0) / loaded[0]["size"])
+            memory = round(loaded[0]["size"] / 1e9, 1)
             for row in rows:
-                row["gpu_percent"] = gpu
-            print(f"  ran {gpu}% on GPU, {100 - gpu}% on CPU; {loaded[0]['size'] / 1e9:.1f} GB in memory")
+                row["gpu_percent"], row["memory_gb"] = gpu, memory
+            print(f"  ran {gpu}% on GPU, {100 - gpu}% on CPU; {memory} GB in memory")
         client.call("/api/generate", {"model": model, "keep_alive": 0})  # free the memory for the next model
     except Exception:
         pass
@@ -645,20 +684,20 @@ def main() -> None:
     machine = {"when": datetime.now().isoformat(timespec="seconds"), "machine": socket.gethostname(), "cpu": cpu_name()}
     print(f"{machine['machine']}: {machine['cpu']}, {os.cpu_count()} threads | Ollama {version} | num_ctx {args.num_ctx}")
 
+    results_path = Path(args.csv)
+    items_path = results_path.with_name(results_path.stem + "_items" + results_path.suffix)
     rows = []
     for model in args.models:
         model_rows = bench_model(client, model, args, machine)
         rows += model_rows
         if model_rows:  # save after every model, so a long run that's interrupted keeps what it finished
-            new_file = not Path(args.csv).exists()
-            with open(args.csv, "a", newline="", encoding="utf-8") as handle:
-                writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS, extrasaction="ignore")
-                if new_file:
-                    writer.writeheader()
-                writer.writerows(model_rows)
+            append_csv(results_path, CSV_COLUMNS, model_rows)
+            if ITEMS:
+                append_csv(items_path, ITEM_COLUMNS, [{**machine, "model": model, **item} for item in ITEMS])
     if rows:
         print_summary(rows)
-        print(f"\nAppended {len(rows)} rows to {args.csv}")
+        print(f"\nAppended {len(rows)} rows to {results_path}")
+        print(f"Every case, note and question is in {items_path}")
 
 
 if __name__ == "__main__":

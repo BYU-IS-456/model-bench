@@ -46,7 +46,10 @@ Each test prints one line per model, and a summary table at the end:
 - **writes tok/s**: output speed.
 - **reads tok/s**: how fast the model gets through its prompt. This matters most for agents, which re-read a growing conversation on every step.
 
-The run also reports how much of the model was on a GPU. Results are appended to `bench_results.csv` (not committed), with the machine's name and processor on each row, so you can combine files from several machines.
+Two files are appended to on every run. Neither is committed. Each row carries the machine's name, so you can combine files from several machines.
+
+- `bench_results.csv` has one row per model and test: the numbers above, plus how much memory the loaded model took (`memory_gb`) and how much of it was on a GPU (`gpu_percent`).
+- `bench_results_items.csv` has one row per case, note or question: whether the model got it right, how long it took, what it answered and what was expected. Use it to see which items a model misses.
 
 ## Options
 

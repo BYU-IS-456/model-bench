@@ -1,6 +1,7 @@
 # The report collector (server/), as a Portainer stack on the Docker host,
 # reached at https://model-bench.${APPS_DOMAIN} through the shared Traefik.
-# Stack variables: APPS_DOMAIN, and ADMIN_TOKEN (the password for /summary).
+# Stack variables: APPS_DOMAIN, ADMIN_TOKEN (the password for /summary), and
+# LAB_MACHINE_ID (optional: the computer /summary compares the others with).
 
 services:
   collector:
@@ -9,6 +10,7 @@ services:
     restart: unless-stopped
     environment:
       ADMIN_TOKEN: ${ADMIN_TOKEN}
+      LAB_MACHINE_ID: ${LAB_MACHINE_ID:-}
     volumes:
       - data:/data
     networks:

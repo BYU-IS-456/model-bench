@@ -15,6 +15,8 @@ Settings, from the environment:
     ADMIN_TOKEN   password for the pages above; without it they are closed
     DB_PATH       SQLite file (default: /data/reports.db)
     PORT          (default: 8000)
+    LAB_MACHINE_ID  the lab computer's machine_id: /summary says how many other
+                  computers beat it. /summary?lab=<machine_id> picks another.
     MAX_PER_HOUR  reports one address may send in an hour (default: 120)
 
 Only the Python standard library is used.
@@ -39,12 +41,13 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 DB_PATH = os.environ.get("DB_PATH", "/data/reports.db")
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
 PORT = int(os.environ.get("PORT", "8000"))
 MAX_PER_HOUR = int(os.environ.get("MAX_PER_HOUR", "120"))
+LAB_MACHINE_ID = os.environ.get("LAB_MACHINE_ID", "")
 MAX_BODY = 1_000_000
 REPO = "https://github.com/BYU-IS-456/model-bench"
 ALL_TESTS = ["speed", "triage", "notes", "agent"]
@@ -98,6 +101,11 @@ def save(report: dict) -> bool:
         return cursor.rowcount == 1
 
 
+def computer(report: dict) -> str:
+    """Which computer sent a report: its machine_id, or the run's id if it had none."""
+    return str(report["machine"].get("machine_id") or report["run_id"])
+
+
 def load_reports(latest_only=False) -> list:
     """Every report, oldest first. latest_only keeps one per computer and model, so reruns don't count twice."""
     with database() as conn:
@@ -110,7 +118,7 @@ def load_reports(latest_only=False) -> list:
     if latest_only:
         latest = {}
         for report in reports:
-            latest[(report["machine"].get("machine_id") or report["run_id"], report["model"])] = report
+            latest[(computer(report), report["model"])] = report
         reports = list(latest.values())
     return reports
 
@@ -170,6 +178,10 @@ def problem(report) -> str:
         return "model: expected a model name"
     if not flat(report.get("machine"), choices=False):
         return "machine: expected an object of plain values"
+    if not (report["machine"].get("machine_id") is None
+            or isinstance(report["machine"]["machine_id"], str)
+            and re.fullmatch(r"[A-Za-z0-9-]{1,64}", report["machine"]["machine_id"])):
+        return "machine_id: expected up to 64 letters, digits or dashes"
     if "settings" in report and not flat(report["settings"], choices=False):
         return "settings: expected an object of plain values"
     rows, items = report.get("rows"), report.get("items", [])
@@ -291,11 +303,97 @@ def table(headers: list, rows: list, numeric_from: int) -> str:
             + "".join(row_html(r, "td") for r in rows) + "</tbody></table>")
 
 
-def summary_page() -> bytes:
+def machine_name(machine: dict) -> str:
+    parts = [machine.get("os"), machine.get("cpu"),
+             None if machine.get("ram_gb") is None else f"{machine['ram_gb']} GB", machine.get("gpu")]
+    return " · ".join(str(p) for p in parts if p)
+
+
+def standing(lab, others: list) -> tuple:
+    """How many of the others beat the lab's figure, how many it beats, and how many didn't run it.
+
+    Figures are sort keys, smaller is better; None is a computer without the result.
+    The last value is the share of the others the lab beats, ties counting half.
+    """
+    better = sum(1 for v in others if v is not None and v < lab)
+    worse = sum(1 for v in others if v is not None and v > lab)
+    missing = sum(1 for v in others if v is None)
+    tied = len(others) - better - worse - missing
+    share = round(100 * (worse + missing + tied / 2) / len(others)) if others else None
+    return better, worse, missing, share
+
+
+def lab_section(reports: list, machines: dict, lab_id: str) -> str:
+    """Where the lab computer stands among the others, model by model and test by test."""
+    picker = "".join(f'<option value="{html.escape(mid)}"{" selected" if mid == lab_id else ""}>'
+                     f'{html.escape(machine_name(m) or mid)} ({html.escape(mid[:8])})</option>'
+                     for mid, m in sorted(machines.items(), key=lambda item: machine_name(item[1])))
+    form = (f'<form method="get" action="summary"><label>Lab computer: <select name="lab">'
+            f'<option value="">none</option>{picker}</select></label> <button>Compare</button></form>')
+    if lab_id not in machines:
+        return form + ('<p class="note">Pick the lab computer to see how many of the others beat it. '
+                       'Set LAB_MACHINE_ID to make that the default.</p>' if not lab_id else
+                       f'<p class="note">No reports from computer {html.escape(lab_id)} yet.</p>')
+
+    # Each computer's figure for each model and test, as a sort key where smaller is better.
+    # Writing speed for the speed test; for the others, waiting per item, and running out of time is worse than any wait.
+    figures = defaultdict(dict)
+    for report in reports:
+        for row in report["rows"]:
+            if row["test"] == "speed":
+                key = (report["model"], "", "speed", "")
+                value = -row["gen_tok_s"] if reasonable_number(row.get("gen_tok_s")) else None
+            else:
+                key = (report["model"], str(row.get("suite") or ""), str(row["test"]), str(row.get("think")))
+                wait = row.get("sec_median") if reasonable_number(row.get("sec_median")) else math.inf
+                value = (1 if row.get("skipped") else 0, wait)
+            if value is not None:
+                figures[computer(report)][key] = value
+    lab = figures.get(lab_id, {})
+    others = [mid for mid in machines if mid != lab_id]
+    order = {model: n for n, model in enumerate(dict.fromkeys(r["model"] for r in reports))}
+
+    def shown(key, value):
+        if key[2] == "speed":
+            return f"{-value} tok/s"
+        skipped, wait = value
+        return ("out of time" if wait == math.inf else f"{wait} s") + (" (some out of time)" if skipped and wait != math.inf else "")
+
+    rows = []
+    for key in sorted(lab, key=lambda k: (order.get(k[0], 99), k[1],
+                                          ALL_TESTS.index(k[2]) if k[2] in ALL_TESTS else 9, k[3])):
+        model, suite, test, think = key
+        better, worse, missing, share = standing(lab[key], [figures[mid].get(key) for mid in others])
+        rows.append((model, suite, test, think, shown(key, lab[key]), better, worse, missing,
+                     None if share is None else f"{share}%"))
+    # Overall: a computer is better than the lab's if it wins more of these rows than it loses.
+    # A row it has no result for is a loss: the script leaves out models that won't fit.
+    better = worse = even = 0
+    for mid in others:
+        wins = sum(1 for key, value in lab.items() if key in figures[mid] and figures[mid][key] < value)
+        losses = sum(1 for key, value in lab.items() if key not in figures[mid] or figures[mid][key] > value)
+        better, worse, even = better + (wins > losses), worse + (wins < losses), even + (wins == losses)
+    headline = ""
+    if others and lab:
+        share = round(100 * (worse + even / 2) / len(others))
+        headline = (f"<p><b>{better} better, {worse} worse</b>{f', {even} even' if even else ''}: "
+                    f"the lab computer beats <b>{share}%</b> of the other computers. A computer is better if it beats "
+                    f"the lab computer on more of the rows below than it loses on.</p>")
+    return f"""{form}
+<p>{html.escape(machine_name(machines[lab_id]))}, compared with {plural(len(others), "other computer")}.</p>
+{headline}
+<p class="note"><b>faster</b> and <b>slower</b> count the other computers. For speed the figure is how fast the model
+writes; for the tests it is the median wait per item, and running out of time counts as slower than any wait.
+<b>didn't run</b> counts computers with no result for that row: the script leaves out a model that won't fit,
+so those count as slower in <b>beats</b>, the share of the others the lab computer does better than (ties count half).</p>
+{table(["model", "suite", "test", "think", "lab computer", "faster", "slower", "didn't run", "beats"], rows, 4)}"""
+
+
+def summary_page(lab_id: str = "") -> bytes:
     reports = load_reports(latest_only=True)
     machines = {}
     for report in reports:
-        machines[report["machine"].get("machine_id") or report["run_id"]] = report["machine"]
+        machines[computer(report)] = report["machine"]
     groups = defaultdict(list)
     for row in results_table(reports):
         groups[(str(row["model"]), str(row.get("suite") or ""), str(row["test"]), str(row.get("think")))].append(row)
@@ -349,6 +447,9 @@ Memory: median {with_unit(median(ram), " GB") or "?"}, smallest {with_unit(min((
 <a href="export/items.csv">items.csv</a> (one row per case, note or question).</p>
 <p class="note">Each computer counts once per model: its latest run. Medians are across computers.
 <b>slowest 10%</b> is the figure for the slowest tenth of computers.</p>
+
+<h2>Lab computer</h2>
+{lab_section(reports, machines, lab_id)}
 
 <h2>Speed</h2>
 {table(["model", "suite", "computers", "memory", "on GPU", "writes tok/s", "slowest 10%", "reads tok/s", "load s"], speed, 2)}
@@ -409,7 +510,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.is_admin():
             return self.send(401, b"password required", headers={"WWW-Authenticate": 'Basic realm="model-bench"'})
         if path == "/summary":
-            return self.send(200, summary_page(), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+            lab = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get("lab", [LAB_MACHINE_ID])[0]
+            return self.send(200, summary_page(lab), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
         reports = load_reports()
         if path == "/export/results.csv":
             body = to_csv(results_table(reports), REPORT_FIELDS + RESULT_FIELDS)

@@ -17,6 +17,8 @@ Settings, from the environment:
     PORT          (default: 8000)
     LAB_MACHINE_ID  the lab computer's machine_id: /summary says how many other
                   computers beat it. /summary?lab=<machine_id> picks another.
+    ACCEPTABLE_TOK_S  the writing speed the charts mark as fast enough for a lab
+                  (default: 10). /summary?ok=<tok/s> tries another.
     MAX_PER_HOUR  reports one address may send in an hour (default: 120)
 
 Only the Python standard library is used.
@@ -35,6 +37,7 @@ import re
 import sqlite3
 import statistics
 import threading
+import zlib
 import time
 from collections import defaultdict, deque
 from contextlib import contextmanager
@@ -48,6 +51,7 @@ ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
 PORT = int(os.environ.get("PORT", "8000"))
 MAX_PER_HOUR = int(os.environ.get("MAX_PER_HOUR", "120"))
 LAB_MACHINE_ID = os.environ.get("LAB_MACHINE_ID", "")
+ACCEPTABLE_TOK_S = float(os.environ.get("ACCEPTABLE_TOK_S", "10"))
 MAX_BODY = 1_000_000
 REPO = "https://github.com/BYU-IS-456/model-bench"
 ALL_TESTS = ["speed", "triage", "notes", "agent"]
@@ -323,13 +327,126 @@ def standing(lab, others: list) -> tuple:
     return better, worse, missing, share
 
 
-def lab_section(reports: list, machines: dict, lab_id: str) -> str:
+LAB_COLOR, OTHER_COLOR = "#257de0", "#8f8f8f"  # emphasis: the lab computer in blue, the rest gray
+
+
+def log_ticks(lo: float, hi: float) -> list:
+    """1, 2, 5, 10, 20, ... between lo and hi."""
+    return [m * 10 ** k for k in range(math.floor(math.log10(lo)) - 1, math.ceil(math.log10(hi)) + 1)
+            for m in (1, 2, 5) if lo <= m * 10 ** k <= hi]
+
+
+def strip_chart(rows: list, domain: tuple, speed: bool, machines: dict, lab_id: str, threshold=None) -> str:
+    """One strip per row: a gray dot for each other computer, a blue mark for the lab's. Faster is to the right.
+
+    rows are (label, {computer: figure}, beats) with figures the sort keys lab_section uses: -tok/s for
+    speed, (ran out of time, seconds) for waits. A computer that ran out of time is drawn in a band at
+    the left, slower than any wait, which is how it's counted. threshold, for speed, draws the
+    acceptable writing speed as a dashed line.
+    """
+    width, label_w, right_w, row_h = 760, 170, 86, 28
+    top = 20 if threshold else 6
+    x0, x1 = label_w, width - right_w
+    band = 0 if speed else 70
+    lo, hi = math.log(domain[0]), math.log(domain[1])
+
+    def along(value):  # 0 at the slow end of the scale, 1 at the fast end
+        t = (math.log(value) - lo) / (hi - lo) if hi > lo else 0.5
+        return min(1.0, max(0.0, t if speed else 1 - t))
+
+    def x_of(figure):
+        if speed:
+            return x0 + along(-figure) * (x1 - x0)
+        out_of_time, wait = figure
+        if not out_of_time:
+            return x0 + band + along(wait) * (x1 - x0 - band)
+        return x0 + 8 if wait == math.inf else x0 + 8 + along(wait) * (band - 22)
+
+    def shown(figure):
+        if speed:
+            return f"{-figure:g} tok/s"
+        out_of_time, wait = figure
+        return "out of time" if wait == math.inf else f"{wait:g} s" + (", some out of time" if out_of_time else "")
+
+    plot_h = len(rows) * row_h
+    height = top + plot_h + 40
+    ticks = log_ticks(*domain)
+    parts = [f'<svg class="strip" viewBox="0 0 {width} {height}" width="{width}" role="img" '
+             f'aria-label="{"writing speed" if speed else "waits"} by computer; the table below has every value">']
+    if band:
+        parts.append(f'<rect x="{x0}" y="{top}" width="{band - 6}" height="{plot_h}" fill="#f4f4f4"/>'
+                     f'<text x="{x0 + (band - 6) / 2}" y="{top + plot_h + 16}" text-anchor="middle" class="tick">'
+                     f'out of time</text>')
+    for tick in ticks:
+        x = x_of(-tick if speed else (0, tick))
+        parts.append(f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{top}" y2="{top + plot_h}" stroke="#e7e7e7"/>'
+                     f'<text x="{x:.1f}" y="{top + plot_h + 16}" text-anchor="middle" class="tick">{tick:g}</text>')
+    if threshold:
+        x = x_of(-threshold)
+        parts.append(f'<g><title>Acceptable: {threshold:g} tok/s</title>'
+                     f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{top - 14}" y2="{top + plot_h}" stroke="#666" '
+                     f'stroke-width="1.5" stroke-dasharray="6 4"/>'
+                     f'<text x="{x + 5:.1f}" y="{top - 5}" class="tick">acceptable: {threshold:g} tok/s</text></g>')
+    parts.append(f'<line x1="{x0}" x2="{x1}" y1="{top + plot_h}" y2="{top + plot_h}" stroke="#c2c2c2"/>'
+                 f'<text x="{x1}" y="{top + plot_h + 34}" text-anchor="end" class="tick">'
+                 f'{"tokens written per second" if speed else "median seconds per item"}, log scale · faster →</text>')
+    for n, (label, figures, beats) in enumerate(rows):
+        y = top + n * row_h + row_h / 2
+        parts.append(f'<text x="0" y="{y + 4}" class="label">{html.escape(label)}</text>')
+        for mid, figure in figures.items():
+            if mid == lab_id:
+                continue
+            jitter = zlib.crc32(mid.encode()) % 11 - 5  # so computers with the same figure don't hide each other
+            x = x_of(figure)
+            parts.append(f'<g><title>{html.escape(machine_name(machines.get(mid, {})) or mid)}: {html.escape(shown(figure))}</title>'
+                         f'<circle cx="{x:.1f}" cy="{y + jitter}" r="12" fill="transparent"/>'
+                         f'<circle cx="{x:.1f}" cy="{y + jitter}" r="4.5" fill="{OTHER_COLOR}" fill-opacity=".8" '
+                         f'stroke="#fff" stroke-width="1.5"/></g>')
+        if lab_id in figures:
+            x = x_of(figures[lab_id])
+            parts.append(f'<g><title>Lab computer: {html.escape(shown(figures[lab_id]))}</title>'
+                         f'<line x1="{x:.1f}" x2="{x:.1f}" y1="{y - 11}" y2="{y + 11}" stroke="{LAB_COLOR}" stroke-width="2"/>'
+                         f'<circle cx="{x:.1f}" cy="{y}" r="6" fill="{LAB_COLOR}" stroke="#fff" stroke-width="2"/></g>')
+        if beats is not None:
+            parts.append(f'<text x="{x1 + 14}" y="{y + 4}" class="label">beats {beats}%</text>')
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def lab_charts(lab: dict, figures: dict, machines: dict, lab_id: str, beats: dict, threshold: float) -> str:
+    """A chart for each model the lab computer ran, all on the same two scales."""
+    speeds = [-f[key] for f in figures.values() for key in f if key[2] == "speed"] + [threshold]
+    waits = [f[key][1] for f in figures.values() for key in f if key[2] != "speed" and f[key][1] != math.inf]
+    pad = 1.25
+    speed_domain = (min(speeds) / pad, max(speeds) * pad) if speeds else None
+    wait_domain = (min(waits) / pad, max(waits) * pad) if waits else None
+    by_model = defaultdict(list)
+    for key in lab:
+        by_model[key[0]].append(key)
+    out = [f'<p class="legend"><svg width="14" height="14"><circle cx="7" cy="7" r="6" fill="{LAB_COLOR}"/></svg> lab computer '
+           f'<svg width="14" height="14"><circle cx="7" cy="7" r="4.5" fill="{OTHER_COLOR}"/></svg> another computer, '
+           f'one dot each (hover for which). <b>beats</b> is the share of the others the lab computer does better than.</p>']
+    for model, keys in by_model.items():
+        out.append(f"<h3>{html.escape(model)}</h3>")
+        for speed, domain in ((True, speed_domain), (False, wait_domain)):
+            rows = [("writes" if key[2] == "speed" else
+                     key[2] + {"on": ", thinking on", "off": ", thinking off"}.get(key[3], ""),
+                     {mid: f[key] for mid, f in figures.items() if key in f}, beats[key])
+                    for key in keys if (key[2] == "speed") == speed]
+            if rows and domain:
+                out.append(strip_chart(rows, domain, speed, machines, lab_id, threshold if speed else None))
+    return "\n".join(out)
+
+
+def lab_section(reports: list, machines: dict, lab_id: str, threshold: float = ACCEPTABLE_TOK_S) -> str:
     """Where the lab computer stands among the others, model by model and test by test."""
     picker = "".join(f'<option value="{html.escape(mid)}"{" selected" if mid == lab_id else ""}>'
                      f'{html.escape(machine_name(m) or mid)} ({html.escape(mid[:8])})</option>'
                      for mid, m in sorted(machines.items(), key=lambda item: machine_name(item[1])))
     form = (f'<form method="get" action="summary"><label>Lab computer: <select name="lab">'
-            f'<option value="">none</option>{picker}</select></label> <button>Compare</button></form>')
+            f'<option value="">none</option>{picker}</select></label> '
+            f'<label>acceptable speed: <input name="ok" value="{threshold:g}" size="4" inputmode="decimal"> tok/s</label> '
+            f'<button>Compare</button></form>')
     if lab_id not in machines:
         return form + ('<p class="note">Pick the lab computer to see how many of the others beat it. '
                        'Set LAB_MACHINE_ID to make that the default.</p>' if not lab_id else
@@ -359,11 +476,13 @@ def lab_section(reports: list, machines: dict, lab_id: str) -> str:
         skipped, wait = value
         return ("out of time" if wait == math.inf else f"{wait} s") + (" (some out of time)" if skipped and wait != math.inf else "")
 
-    rows = []
-    for key in sorted(lab, key=lambda k: (order.get(k[0], 99), k[1],
-                                          ALL_TESTS.index(k[2]) if k[2] in ALL_TESTS else 9, k[3])):
+    rows, beats = [], {}
+    lab = {key: lab[key] for key in sorted(lab, key=lambda k: (order.get(k[0], 99), k[1],
+                                           ALL_TESTS.index(k[2]) if k[2] in ALL_TESTS else 9, k[3]))}
+    for key in lab:
         model, suite, test, think = key
         better, worse, missing, share = standing(lab[key], [figures[mid].get(key) for mid in others])
+        beats[key] = share
         rows.append((model, suite, test, think, shown(key, lab[key]), better, worse, missing,
                      None if share is None else f"{share}%"))
     # Overall: a computer is better than the lab's if it wins more of these rows than it loses.
@@ -373,6 +492,17 @@ def lab_section(reports: list, machines: dict, lab_id: str) -> str:
         wins = sum(1 for key, value in lab.items() if key in figures[mid] and figures[mid][key] < value)
         losses = sum(1 for key, value in lab.items() if key not in figures[mid] or figures[mid][key] > value)
         better, worse, even = better + (wins > losses), worse + (wins < losses), even + (wins == losses)
+    speed_keys = [key for key in lab if key[2] == "speed"]
+    if speed_keys:
+        common = max(speed_keys, key=lambda k: sum(1 for f in figures.values() if k in f))
+        ran = [-f[common] for mid, f in figures.items() if common in f and mid != lab_id]
+        slow = sum(1 for v in ran if v < threshold)
+        lab_ok = "fast enough" if -lab[common] >= threshold else "too slow"
+        speed_line = (f"<p>On {html.escape(common[0])}, the model the most computers ran, the lab computer writes "
+                      f"{-lab[common]:g} tok/s: {lab_ok} by the {threshold:g} tok/s line. {slow} of the {len(ran)} other "
+                      f"computers that ran it write slower than that line.</p>")
+    else:
+        speed_line = ""
     headline = ""
     if others and lab:
         share = round(100 * (worse + even / 2) / len(others))
@@ -382,6 +512,8 @@ def lab_section(reports: list, machines: dict, lab_id: str) -> str:
     return f"""{form}
 <p>{html.escape(machine_name(machines[lab_id]))}, compared with {plural(len(others), "other computer")}.</p>
 {headline}
+{speed_line}
+{lab_charts(lab, figures, machines, lab_id, beats, threshold)}
 <p class="note"><b>faster</b> and <b>slower</b> count the other computers. For speed the figure is how fast the model
 writes; for the tests it is the median wait per item, and running out of time counts as slower than any wait.
 <b>didn't run</b> counts computers with no result for that row: the script leaves out a model that won't fit,
@@ -389,7 +521,7 @@ so those count as slower in <b>beats</b>, the share of the others the lab comput
 {table(["model", "suite", "test", "think", "lab computer", "faster", "slower", "didn't run", "beats"], rows, 4)}"""
 
 
-def summary_page(lab_id: str = "") -> bytes:
+def summary_page(lab_id: str = "", threshold: float = ACCEPTABLE_TOK_S) -> bytes:
     reports = load_reports(latest_only=True)
     machines = {}
     for report in reports:
@@ -438,6 +570,13 @@ def summary_page(lab_id: str = "") -> bytes:
   th {{ font-weight: 600; vertical-align: bottom; }}
   .n {{ text-align: right; font-variant-numeric: tabular-nums; }}
   p.note {{ color: #555; max-width: 60rem; }}
+  h3 {{ margin: 1.6rem 0 .2rem; font-size: 1rem; }}
+  svg.strip {{ display: block; max-width: 100%; height: auto; margin-bottom: .4rem; }}
+  svg.strip .label {{ font-size: 13px; fill: #191919; }}
+  svg.strip .tick {{ font-size: 11px; fill: #666; font-variant-numeric: tabular-nums; }}
+  p.legend svg {{ vertical-align: -2px; }}
+  form label {{ display: inline-block; margin: 0 1rem .4rem 0; }}
+  form select {{ max-width: 40rem; }}
 </style></head><body>
 <h1>model-bench reports</h1>
 <p>{plural(len(machines), "computer")}, {plural(len(reports), "model run")}.
@@ -449,7 +588,7 @@ Memory: median {with_unit(median(ram), " GB") or "?"}, smallest {with_unit(min((
 <b>slowest 10%</b> is the figure for the slowest tenth of computers.</p>
 
 <h2>Lab computer</h2>
-{lab_section(reports, machines, lab_id)}
+{lab_section(reports, machines, lab_id, threshold)}
 
 <h2>Speed</h2>
 {table(["model", "suite", "computers", "memory", "on GPU", "writes tok/s", "slowest 10%", "reads tok/s", "load s"], speed, 2)}
@@ -510,8 +649,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self.is_admin():
             return self.send(401, b"password required", headers={"WWW-Authenticate": 'Basic realm="model-bench"'})
         if path == "/summary":
-            lab = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get("lab", [LAB_MACHINE_ID])[0]
-            return self.send(200, summary_page(lab), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+            query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            lab = query.get("lab", [LAB_MACHINE_ID])[0]
+            try:
+                threshold = float(query.get("ok", [""])[0])
+            except ValueError:
+                threshold = ACCEPTABLE_TOK_S
+            if not (math.isfinite(threshold) and 0.1 <= threshold <= 10000):
+                threshold = ACCEPTABLE_TOK_S
+            return self.send(200, summary_page(lab, threshold), "text/html; charset=utf-8", {"Cache-Control": "no-store"})
         reports = load_reports()
         if path == "/export/results.csv":
             body = to_csv(results_table(reports), REPORT_FIELDS + RESULT_FIELDS)

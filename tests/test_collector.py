@@ -126,6 +126,13 @@ class CollectorTest(unittest.TestCase):
         self.assertEqual(cells["qwen3:1.7b"], ["40.0 tok/s", "1", "3", "0", "75%"])
         self.assertEqual(cells["qwen3:8b"], ["12.0 tok/s", "1", "0", "3", "75%"])
         self.assertIn("<b>1 better, 3 worse</b>: the lab computer beats <b>75%</b>", page)
+        # A chart for each model, the acceptable speed marked, and the slow computers counted.
+        self.assertEqual(page.count('<svg class="strip"'), 4)  # speed and waits, for each of two models
+        self.assertIn("acceptable: 10 tok/s", page)
+        page = self.request("/summary?lab=lab-pc&ok=26", password=ADMIN_TOKEN)[1]
+        self.assertIn("acceptable: 26 tok/s", page)
+        self.assertIn("2 of the 4 other computers that ran it write slower than that line", page)
+        self.assertIn("acceptable: 10 tok/s", self.request("/summary?lab=lab-pc&ok=nan", password=ADMIN_TOKEN)[1])
         # No lab computer chosen: just the picker.
         page = self.request("/summary?lab=", password=ADMIN_TOKEN)[1]
         self.assertIn("Pick the lab computer", page)

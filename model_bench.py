@@ -320,6 +320,17 @@ def with_think(body: dict, think) -> dict:
     return body if think is None else {**body, "think": think}
 
 
+# The most tokens one reply may run to. Real answers use a small fraction of this
+# (triage: about 100 tokens with thinking off, under 1,000 with it on), but some
+# runtimes can keep generating after the JSON is finished, unseen, until the
+# timeout. A cap turns that 10-minute stall into a few seconds and an invalid answer.
+MAX_TOKENS = {None: 1024, False: 1024, True: 4096}
+
+
+def hit_limit(reply: dict) -> bool:
+    return reply.get("done_reason") == "length"
+
+
 def summarize(test: str, think, correct: int, total: int, runs: list, errors: int, extra=None) -> dict:
     """Roll a list of per-item replies up into one row."""
     seconds = [r["wall_s"] for r in runs]
@@ -404,7 +415,8 @@ def test_triage(client, model, options, think, args) -> list:
         correct += right
         got = f"{answer.get('decision')}/{answer.get('reason_code')}" if valid else "invalid answer"
         if not valid:
-            got = f"invalid answer: {' '.join(str(reply['message'].get('content', '')).split())[:200]}"
+            why = f"hit the {reply.get('eval_count')}-token limit" if hit_limit(reply) else "invalid answer"
+            got = f"{why}: {' '.join(str(reply['message'].get('content', '')).split())[:200]}"
         record("triage", think, case["id"], right, reply["wall_s"], reply.get("eval_count"), got, "/".join(expected.values()))
         progress(f"{case['id']} {'ok   ' if right else 'WRONG'} {reply['wall_s']:5.1f}s  {got[:80]}"
                  + ("" if right else f"  (expected {expected['decision']}/{expected['reason_code']})"))
@@ -419,6 +431,8 @@ def test_notes(client, model, options, think, args) -> list:
                 {"role": "system", "content": NOTES_PROMPT},
                 {"role": "user", "content": f"Note: {note or '(blank)'}"},
             ])
+            if hit_limit(reply):
+                raise RuntimeError(f"hit the {reply.get('eval_count')}-token limit without finishing")
             category = json.loads(reply["message"]["content"]).get("category")
         except Exception as error:
             errors += 1
@@ -589,7 +603,7 @@ def bench_model(client, model, args, machine) -> list:
             label = f"{test:<8} {'' if think is None else 'thinking ' + ('on ' if think else 'off')}"
             print(f"  {label}", flush=True)
             try:
-                results = TESTS[test](client, model, options, think, args)
+                results = TESTS[test](client, model, {**options, "num_predict": MAX_TOKENS[think]}, think, args)
             except Exception as error:
                 print(f"      failed: {error}")
                 continue

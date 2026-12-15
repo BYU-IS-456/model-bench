@@ -35,7 +35,7 @@ On Windows, use `py` in place of `python` if `python` isn't found.
 
 Models that can think are run twice, with thinking off and on. On a machine without a GPU, thinking is most of the wait.
 
-Every request uses a temperature of 0 and a context window of 8,192 tokens.
+Every request uses a temperature of 0 and a context window of 8,192 tokens. A reply may run to at most 1,024 tokens with thinking off and 4,096 with it on, many times what a real answer needs; a reply that hits the limit is scored as wrong and marked in `bench_results_items.csv`.
 
 ## Reading the results
 

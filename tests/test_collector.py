@@ -138,6 +138,16 @@ class CollectorTest(unittest.TestCase):
         self.assertIn("Pick the lab computer", page)
         self.assertNotIn("tok/s</td>", page)
 
+    def test_charts_take_figures_a_log_scale_cannot(self):
+        for n, (tok_s, wait) in enumerate([(0.0, 0.0), (-5.0, -1.0), (30.0, 2.5)]):
+            body = report(run_id=f"run-zero-{n}", machine_id=f"m{n}")
+            body["rows"][1]["gen_tok_s"], body["rows"][0]["sec_median"] = tok_s, wait
+            self.assertEqual(self.request("/api/reports", body)[0], 201)
+        for lab in ("m0", "m1", "m2"):
+            status, page = self.request(f"/summary?lab={lab}", password=ADMIN_TOKEN)
+            self.assertEqual(status, 200, lab)
+            self.assertIn('<svg class="strip"', page)
+
     def test_machine_fields_cannot_overwrite_a_rows(self):
         sent = report()
         sent["machine"]["test"], sent["machine"]["suite"] = "bogus", 7

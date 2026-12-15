@@ -350,8 +350,8 @@ def strip_chart(rows: list, domain: tuple, speed: bool, machines: dict, lab_id: 
     band = 0 if speed else 70
     lo, hi = math.log(domain[0]), math.log(domain[1])
 
-    def along(value):  # 0 at the slow end of the scale, 1 at the fast end
-        t = (math.log(value) - lo) / (hi - lo) if hi > lo else 0.5
+    def along(value):  # 0 at the slow end of the scale, 1 at the fast end; zero or less is off the scale
+        t = (math.log(max(value, 1e-9)) - lo) / (hi - lo) if hi > lo else 0.5
         return min(1.0, max(0.0, t if speed else 1 - t))
 
     def x_of(figure):
@@ -415,8 +415,11 @@ def strip_chart(rows: list, domain: tuple, speed: bool, machines: dict, lab_id: 
 
 def lab_charts(lab: dict, figures: dict, machines: dict, lab_id: str, beats: dict, threshold: float) -> str:
     """A chart for each model the lab computer ran, all on the same two scales."""
-    speeds = [-f[key] for f in figures.values() for key in f if key[2] == "speed"] + [threshold]
-    waits = [f[key][1] for f in figures.values() for key in f if key[2] != "speed" and f[key][1] != math.inf]
+    # The scales come from positive figures only: a log scale has no place for zero (a 0.0 s median wait,
+    # rounded) or less. strip_chart draws those at the end of the scale.
+    speeds = [-f[key] for f in figures.values() for key in f if key[2] == "speed" and -f[key] > 0] + [threshold]
+    waits = [f[key][1] for f in figures.values() for key in f
+             if key[2] != "speed" and 0 < f[key][1] != math.inf]
     pad = 1.25
     speed_domain = (min(speeds) / pad, max(speeds) * pad) if speeds else None
     wait_domain = (min(waits) / pad, max(waits) * pad) if waits else None

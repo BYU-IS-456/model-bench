@@ -1,6 +1,7 @@
 import base64
 import http.client
 import json
+import re
 import tempfile
 import unittest
 import urllib.error
@@ -103,6 +104,30 @@ class CollectorTest(unittest.TestCase):
         self.assertIn("2 computers", page)
         self.assertIn("31.5", page)  # the speed table
         self.assertIn("87.5%", page)  # median of 6/8 and 8/8; the first run (2/8) is replaced by the second
+
+    def test_summary_ranks_the_lab_computer(self):
+        def sent(machine_id, tok_s, model="qwen3:1.7b"):
+            body = report(run_id=f"run-{machine_id}-{model.replace(':', '-').replace('.', '-')}",
+                          machine_id=machine_id, model=model)
+            body["rows"][1]["gen_tok_s"] = tok_s
+            return body
+        self.request("/api/reports", sent("lab-pc", 40.0))
+        self.request("/api/reports", sent("lab-pc", 12.0, model="qwen3:8b"))
+        self.request("/api/reports", sent("fast-laptop", 55.0))
+        self.request("/api/reports", sent("fast-laptop", 15.0, model="qwen3:8b"))
+        for n, tok_s in enumerate([20.0, 25.0, 30.0]):
+            self.request("/api/reports", sent(f"slow-laptop-{n}", tok_s))  # too little memory for qwen3:8b
+        page = self.request("/summary?lab=lab-pc", password=ADMIN_TOKEN)[1]
+        rows = re.findall(r"<tr><td>(qwen3:[^<]+)</td><td></td><td>speed</td><td></td>((?:<td[^>]*>[^<]*</td>)+)</tr>", page)
+        cells = {model: re.findall(r">([^<]*)<", rest)[::2] for model, rest in rows}
+        # lab computer, faster, slower, didn't run, beats
+        self.assertEqual(cells["qwen3:1.7b"], ["40.0 tok/s", "1", "3", "0", "75%"])
+        self.assertEqual(cells["qwen3:8b"], ["12.0 tok/s", "1", "0", "3", "75%"])
+        self.assertIn("<b>1 better, 3 worse</b>: the lab computer beats <b>75%</b>", page)
+        # No lab computer chosen: just the picker.
+        page = self.request("/summary?lab=", password=ADMIN_TOKEN)[1]
+        self.assertIn("Pick the lab computer", page)
+        self.assertNotIn("tok/s</td>", page)
 
     def test_machine_fields_cannot_overwrite_a_rows(self):
         sent = report()

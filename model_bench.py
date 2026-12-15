@@ -669,7 +669,7 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=20, help="how many triage cases to run (default: all 20)")
     parser.add_argument("--num-ctx", type=int, default=8192, help="context window in tokens (default: 8192, as in the labs)")
     parser.add_argument("--long-prompt-lines", type=int, default=200, help="size of the long prompt in the speed test (default: 200 lines, about 5,000 tokens)")
-    parser.add_argument("--host", default=os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434"))
+    parser.add_argument("--host", default=os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434"))
     parser.add_argument("--timeout", type=float, default=600, help="seconds to wait for one model reply (default: 600)")
     parser.add_argument("--pull", action="store_true", help="download models that aren't installed yet")
     parser.add_argument("--remove-after", action="store_true", help="delete each model this run downloaded, once it has been measured")

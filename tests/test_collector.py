@@ -1,0 +1,145 @@
+import base64
+import http.client
+import json
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from helpers import ADMIN_TOKEN, Collector
+
+
+def report(run_id="run-0001", model="qwen3:1.7b", machine_id="m1", correct=3):
+    return {
+        "format": 1, "script_version": "test", "run_id": run_id, "model": model,
+        "machine": {"machine_id": machine_id, "os": "macOS 26.1", "cpu": "Apple M3", "threads": 8, "ram_gb": 16,
+                    "gpu": "Apple Silicon (shares main memory)", "ollama_version": "0.40.16"},
+        "settings": {"suite": "quick", "num_ctx": 8192},
+        "rows": [{"when": "2027-01-05T10:00:00", "model": model, "suite": "quick", "test": "triage", "think": "off",
+                  "correct": correct, "total": 8, "skipped": 0, "sec_median": 2.5, "sec_max": 4.0},
+                 {"when": "2027-01-05T10:00:00", "model": model, "suite": "quick", "test": "speed", "think": "off",
+                  "gen_tok_s": 31.5, "prompt_tok_s": 400.0, "gpu_percent": 100}],
+        "items": [{"test": "triage", "think": "off", "item": "E-03", "correct": 1, "seconds": 2.1, "out_tokens": 90,
+                   "got": "return/missing_receipt", "expected": "return/missing_receipt"}],
+    }
+
+
+class CollectorTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.collector = Collector(Path(self.tmp.name)).__enter__()
+
+    def tearDown(self):
+        self.collector.__exit__()
+        self.tmp.cleanup()
+
+    def request(self, path, body=None, password=None, raw=None, headers=None):
+        data = raw if raw is not None else (None if body is None else json.dumps(body).encode())
+        request = urllib.request.Request(self.collector.url + path, data=data, headers=headers or {})
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        if password:
+            request.add_header("Authorization", "Basic " + base64.b64encode(f"me:{password}".encode()).decode())
+        try:
+            with urllib.request.urlopen(request) as response:
+                return response.status, response.read().decode()
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code, error.read().decode()
+
+    def test_stores_a_report_once(self):
+        self.assertEqual(self.request("/api/reports", report())[0], 201)
+        status, body = self.request("/api/reports", report())
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(body)["duplicate"])
+        self.assertEqual(len(self.collector.reports()), 1)
+
+    def test_refuses_malformed_reports(self):
+        bad = [
+            report(run_id="x"),
+            {**report(), "rows": []},
+            {**report(), "rows": [{"nested": {"a": 1}}]},
+            {**report(), "machine": "laptop"},
+            {**report(), "items": [{"test": "notes", "think": "off", "got": "x" * 5000}]},
+            {**report(), "rows": [{"test": "triage", "think": "off", "correct": "3", "total": 8}]},  # text, not a number
+            {**report(), "rows": [{"test": "<script>", "think": "off"}]},
+            {**report(), "rows": [{"think": "off", "correct": 3}]},  # no test
+            {**report(), "rows": [{"test": "notes", "think": "off", "=cmd": 1}]},  # a field name a spreadsheet would run
+            {**report(), "rows": [{"test": "triage", "think": "off", "correct": 10**300, "total": 1}]},  # too big to divide
+            [1, 2, 3],
+        ]
+        for body in bad:
+            self.assertEqual(self.request("/api/reports", body)[0], 400, body if not isinstance(body, dict) else body.keys())
+        self.assertEqual(self.request("/api/reports", raw=b"{not json")[0], 400)
+        nan = json.dumps(report()).replace('"sec_median": 2.5', '"sec_median": NaN').encode()
+        self.assertEqual(self.request("/api/reports", raw=nan)[0], 400)
+        # Too big: refused on its stated size, before any of it is read.
+        conn = http.client.HTTPConnection(self.collector.url.split("//")[1])
+        conn.putrequest("POST", "/api/reports")
+        conn.putheader("Content-Length", "1000001")
+        conn.endheaders()
+        response = conn.getresponse()
+        response.read()
+        conn.close()
+        self.assertEqual(response.status, 413)
+        self.assertEqual(self.collector.reports(), [])
+
+    def test_pages_need_the_password(self):
+        for path in ("/summary", "/export/results.csv", "/export/items.csv"):
+            self.assertEqual(self.request(path)[0], 401)
+            self.assertEqual(self.request(path, password="wrong")[0], 401)
+        self.assertEqual(self.request("/healthz"), (200, "ok"))
+        self.assertEqual(self.request("/")[0], 200)
+
+    def test_summary_counts_each_computer_once_per_model(self):
+        self.request("/api/reports", report(run_id="run-0001", correct=2))
+        self.request("/api/reports", report(run_id="run-0002", correct=6))  # same computer, run again
+        self.request("/api/reports", report(run_id="run-0003", machine_id="m2", correct=8))
+        status, page = self.request("/summary", password=ADMIN_TOKEN)
+        self.assertEqual(status, 200)
+        self.assertIn("2 computers", page)
+        self.assertIn("31.5", page)  # the speed table
+        self.assertIn("87.5%", page)  # median of 6/8 and 8/8; the first run (2/8) is replaced by the second
+
+    def test_machine_fields_cannot_overwrite_a_rows(self):
+        sent = report()
+        sent["machine"]["test"], sent["machine"]["suite"] = "bogus", 7
+        self.request("/api/reports", sent)
+        status, page = self.request("/summary", password=ADMIN_TOKEN)
+        self.assertEqual(status, 200)
+        self.assertNotIn("bogus", page)
+
+    def test_exports_cannot_carry_spreadsheet_formulas(self):
+        sent = report()
+        sent["items"][0]["got"] = '=HYPERLINK("http://example.com","click")'
+        self.request("/api/reports", sent)
+        items = self.request("/export/items.csv", password=ADMIN_TOKEN)[1]
+        self.assertIn("'=HYPERLINK", items)
+
+    def test_exports(self):
+        self.request("/api/reports", report())
+        status, results = self.request("/export/results.csv", password=ADMIN_TOKEN)
+        self.assertEqual(status, 200)
+        lines = results.strip().splitlines()
+        self.assertEqual(len(lines), 3)  # header, triage, speed
+        self.assertTrue(lines[0].startswith("received_at,run_id,script_version,machine_id,os,cpu"))
+        self.assertIn("Apple M3", lines[1])
+        status, items = self.request("/export/items.csv", password=ADMIN_TOKEN)
+        self.assertIn("return/missing_receipt", items)
+
+    def test_rate_limit_uses_the_address_the_proxy_saw(self):
+        self.collector.__exit__()
+        self.collector = Collector(Path(self.tmp.name), max_per_hour=2).__enter__()
+        # The client made up the first entry; the proxies added the other two.
+        spoofed = {"X-Forwarded-For": "{}, 9.9.9.9, 192.168.2.5"}
+        statuses = [self.request("/api/reports", report(run_id=f"run-000{n}"),
+                                 headers={"X-Forwarded-For": spoofed["X-Forwarded-For"].format(f"8.8.8.{n}")})[0]
+                    for n in range(3)]
+        self.assertEqual(statuses, [201, 201, 429])
+        other = self.request("/api/reports", report(run_id="run-0009"), headers={"X-Forwarded-For": "1.1.1.1"})
+        self.assertEqual(other[0], 201)
+
+
+if __name__ == "__main__":
+    unittest.main()

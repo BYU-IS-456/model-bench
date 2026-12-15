@@ -1,0 +1,25 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.9" }
+          - { os: ubuntu-latest, python: "3.14" }
+          - { os: macos-latest, python: "3.14" }
+          - { os: windows-latest, python: "3.14" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      # uv, as students use it; it also has Python versions setup-python has dropped.
+      - uses: astral-sh/setup-uv@v6
+      - name: Unit tests
+        working-directory: tests
+        run: uv run --no-project --python ${{ matrix.python }} python -W error::ResourceWarning -m unittest -v

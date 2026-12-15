@@ -1,0 +1,27 @@
+# The report collector (server/), as a Portainer stack on the Docker host,
+# reached at https://model-bench.${APPS_DOMAIN} through the shared Traefik.
+# Stack variables: APPS_DOMAIN, and ADMIN_TOKEN (the password for /summary).
+
+services:
+  collector:
+    build: ./server
+    container_name: model_bench_collector
+    restart: unless-stopped
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+    volumes:
+      - data:/data
+    networks:
+      - proxy
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.model-bench.rule: Host(`model-bench.${APPS_DOMAIN}`)
+      traefik.http.routers.model-bench.entrypoints: web
+      traefik.http.services.model-bench.loadbalancer.server.port: "8000"
+
+volumes:
+  data:
+
+networks:
+  proxy:
+    external: true

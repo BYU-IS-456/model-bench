@@ -178,7 +178,7 @@ Two files in the current folder are appended to on every run. Neither is committ
 --timeout 180            seconds to wait for one reply
 --limit 10               run at most this many triage cases
 --num-ctx 8192           context window, in tokens
---host URL               where Ollama is (default: OLLAMA_BASE_URL, or http://localhost:11434)
+--host URL               where Ollama is (default: OLLAMA_BASE_URL, or http://127.0.0.1:11434)
 --submit                 send the results to the collector
 --csv FILE               where to append results (default: bench_results.csv)
 --models-file FILE       the list --tier reads

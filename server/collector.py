@@ -38,6 +38,7 @@ from collections import defaultdict, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlsplit
 
 DB_PATH = os.environ.get("DB_PATH", "/data/reports.db")
@@ -363,11 +364,7 @@ is too slow for a lab.</p>
 
 # --- HTTP ---------------------------------------------------------------------
 
-HOME = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>model-bench</title></head>
-<body style="font: 16px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 40rem">
-<h1>model-bench</h1><p>This collects results from IS 456's <a href="{REPO}">model-bench</a> script,
-which measures how well a laptop runs local language models. There's nothing to see here; run the script
-as its README describes.</p></body></html>""".encode("utf-8")
+HOME = (Path(__file__).parent / "index.html").read_bytes()  # the students' instructions
 
 
 class Handler(BaseHTTPRequestHandler):

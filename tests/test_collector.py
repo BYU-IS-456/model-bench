@@ -90,7 +90,9 @@ class CollectorTest(unittest.TestCase):
             self.assertEqual(self.request(path)[0], 401)
             self.assertEqual(self.request(path, password="wrong")[0], 401)
         self.assertEqual(self.request("/healthz"), (200, "ok"))
-        self.assertEqual(self.request("/")[0], 200)
+        status, page = self.request("/")
+        self.assertEqual(status, 200)
+        self.assertIn("model_bench.py --student", page)  # the students' instructions
 
     def test_summary_counts_each_computer_once_per_model(self):
         self.request("/api/reports", report(run_id="run-0001", correct=2))

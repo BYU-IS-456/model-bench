@@ -66,11 +66,14 @@ class CollectorTest(unittest.TestCase):
             {**report(), "rows": [{"test": "<script>", "think": "off"}]},
             {**report(), "rows": [{"think": "off", "correct": 3}]},  # no test
             {**report(), "rows": [{"test": "notes", "think": "off", "=cmd": 1}]},  # a field name a spreadsheet would run
+            {**report(), "rows": [{"test": "triage", "think": "off", "correct": 10**300, "total": 1}]},  # too big to divide
             [1, 2, 3],
         ]
         for body in bad:
             self.assertEqual(self.request("/api/reports", body)[0], 400, body if not isinstance(body, dict) else body.keys())
         self.assertEqual(self.request("/api/reports", raw=b"{not json")[0], 400)
+        nan = json.dumps(report()).replace('"sec_median": 2.5', '"sec_median": NaN').encode()
+        self.assertEqual(self.request("/api/reports", raw=nan)[0], 400)
         # Too big: refused on its stated size, before any of it is read.
         conn = http.client.HTTPConnection(self.collector.url.split("//")[1])
         conn.putrequest("POST", "/api/reports")
@@ -98,6 +101,14 @@ class CollectorTest(unittest.TestCase):
         self.assertIn("2 computers", page)
         self.assertIn("31.5", page)  # the speed table
         self.assertIn("87.5%", page)  # median of 6/8 and 8/8; the first run (2/8) is replaced by the second
+
+    def test_machine_fields_cannot_overwrite_a_rows(self):
+        sent = report()
+        sent["machine"]["test"], sent["machine"]["suite"] = "bogus", 7
+        self.request("/api/reports", sent)
+        status, page = self.request("/summary", password=ADMIN_TOKEN)
+        self.assertEqual(status, 200)
+        self.assertNotIn("bogus", page)
 
     def test_exports_cannot_carry_spreadsheet_formulas(self):
         sent = report()

@@ -27,6 +27,7 @@ import html
 import io
 import ipaddress
 import json
+import math
 import os
 import re
 import sqlite3
@@ -137,11 +138,21 @@ def flat(value, max_keys=60, choices=True) -> bool:
             return False
         if not isinstance(v, SCALAR) or (isinstance(v, str) and len(v) > 2000):
             return False
-        if key in NUMBERS and v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
+        if key in NUMBERS and v is not None and not reasonable_number(v):
             return False
         if choices and key in CHOICES and v not in CHOICES[key]:
             return False
     return True
+
+
+def reasonable_number(v) -> bool:
+    """A finite number of a size the script could send, so arithmetic on it can't fail."""
+    return (isinstance(v, (int, float)) and not isinstance(v, bool)
+            and math.isfinite(v) and abs(v) <= 1e9)
+
+
+def reject_constant(name):
+    raise ValueError(f"{name} is not allowed")
 
 
 def has(row: dict, *keys) -> bool:
@@ -220,7 +231,8 @@ def results_table(reports) -> list:
     rows = []
     for report in reports:
         for row in report["rows"]:
-            rows.append({**row, **report["machine"], "received_at": report["received_at"], "run_id": report["run_id"],
+            machine = {k: report["machine"].get(k) for k in MACHINE_FIELDS}
+            rows.append({**row, **machine, "received_at": report["received_at"], "run_id": report["run_id"],
                          "script_version": report.get("script_version"), "model": report["model"]})
     return rows
 
@@ -285,7 +297,7 @@ def summary_page() -> bytes:
         machines[report["machine"].get("machine_id") or report["run_id"]] = report["machine"]
     groups = defaultdict(list)
     for row in results_table(reports):
-        groups[(row["model"], row.get("suite") or "", row["test"], row.get("think"))].append(row)
+        groups[(str(row["model"]), str(row.get("suite") or ""), str(row["test"]), str(row.get("think")))].append(row)
 
     # Smallest model first, by the memory it took once loaded.
     size = defaultdict(list)
@@ -307,7 +319,8 @@ def summary_page() -> bytes:
                           median([r.get("gen_tok_s") for r in rows]), percentile([r.get("gen_tok_s") for r in rows], 0.1),
                           median([r.get("prompt_tok_s") for r in rows]), median([r.get("load_s") for r in rows])))
         else:
-            scores = [100 * r["correct"] / r["total"] for r in rows if r.get("total") and r.get("correct") is not None]
+            scores = [100 * r["correct"] / r["total"] for r in rows
+                      if reasonable_number(r.get("total")) and r["total"] > 0 and reasonable_number(r.get("correct"))]
             tasks.append((model, suite, test, think, len(rows), with_unit(median(scores), "%"),
                           median([r.get("sec_median") for r in rows]), percentile([r.get("sec_median") for r in rows], 0.9),
                           sum(1 for r in rows if r.get("skipped"))))
@@ -423,7 +436,7 @@ class Handler(BaseHTTPRequestHandler):
         if not 0 < length <= MAX_BODY:
             return self.send_json(413, {"error": f"a report must be under {MAX_BODY:,} bytes"})
         try:
-            report = json.loads(self.rfile.read(length))
+            report = json.loads(self.rfile.read(length), parse_constant=reject_constant)  # no NaN or Infinity
         except ValueError:
             return self.send_json(400, {"error": "not valid JSON"})
         why = problem(report)

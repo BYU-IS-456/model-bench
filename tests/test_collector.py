@@ -126,10 +126,27 @@ class CollectorTest(unittest.TestCase):
         self.assertEqual(cells["qwen3:1.7b"], ["40.0 tok/s", "1", "3", "0", "75%"])
         self.assertEqual(cells["qwen3:8b"], ["12.0 tok/s", "1", "0", "3", "75%"])
         self.assertIn("<b>1 better, 3 worse</b>: the lab computer beats <b>75%</b>", page)
+        # A chart for each model, the acceptable speed marked, and the slow computers counted.
+        self.assertEqual(page.count('<svg class="strip"'), 4)  # speed and waits, for each of two models
+        self.assertIn("acceptable: 10 tok/s", page)
+        page = self.request("/summary?lab=lab-pc&ok=26", password=ADMIN_TOKEN)[1]
+        self.assertIn("acceptable: 26 tok/s", page)
+        self.assertIn("2 of the 4 other computers that ran it write slower than that line", page)
+        self.assertIn("acceptable: 10 tok/s", self.request("/summary?lab=lab-pc&ok=nan", password=ADMIN_TOKEN)[1])
         # No lab computer chosen: just the picker.
         page = self.request("/summary?lab=", password=ADMIN_TOKEN)[1]
         self.assertIn("Pick the lab computer", page)
         self.assertNotIn("tok/s</td>", page)
+
+    def test_charts_take_figures_a_log_scale_cannot(self):
+        for n, (tok_s, wait) in enumerate([(0.0, 0.0), (-5.0, -1.0), (30.0, 2.5)]):
+            body = report(run_id=f"run-zero-{n}", machine_id=f"m{n}")
+            body["rows"][1]["gen_tok_s"], body["rows"][0]["sec_median"] = tok_s, wait
+            self.assertEqual(self.request("/api/reports", body)[0], 201)
+        for lab in ("m0", "m1", "m2"):
+            status, page = self.request(f"/summary?lab={lab}", password=ADMIN_TOKEN)
+            self.assertEqual(status, 200, lab)
+            self.assertIn('<svg class="strip"', page)
 
     def test_machine_fields_cannot_overwrite_a_rows(self):
         sent = report()

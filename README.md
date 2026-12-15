@@ -103,7 +103,7 @@ Two files in the current folder are appended to on every run. Neither is committ
 |---|---|
 | `GET /` | The students' instructions, from `server/index.html` |
 | `POST /api/reports` | Where the script sends one model's results. Checked for shape and size; at most 120 an hour from one address |
-| `GET /summary` | Results by model, test and thinking setting, counting each laptop once per model (its latest run), and how many laptops beat the lab computer (`?lab=<machine_id>` picks another). Password |
+| `GET /summary` | Results by model, test and thinking setting, counting each laptop once per model (its latest run), and how many laptops beat the lab computer, with a chart for each model (`?lab=<machine_id>` picks another). Password |
 | `GET /export/results.csv` | One row per report and test, with the laptop's hardware. Password |
 | `GET /export/items.csv` | One row per report and case, note or question. Password |
 | `GET /healthz` | `ok` |
@@ -121,6 +121,7 @@ It runs as a Portainer stack on the home Docker host, behind the shared Traefik 
 | `APPS_DOMAIN` | `apps.chattr.io` |
 | `ADMIN_TOKEN` | A long random password for the pages above |
 | `LAB_MACHINE_ID` | Optional: the lab computer's `machine_id`, which `/summary` compares the laptops with |
+| `ACCEPTABLE_TOK_S` | Optional: the writing speed `/summary`'s charts mark as fast enough for a lab (default 10; `?ok=` tries another) |
 
 Reports are kept in the stack's `data` volume, at `/data/reports.db`.
 

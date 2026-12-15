@@ -58,7 +58,7 @@ Two files are appended to on every run. Neither is committed. Each row carries t
 --think off|on|both      for models that can think (default: both)
 --limit 10               run fewer triage cases
 --num-ctx 8192           context window, in tokens
---host URL               where Ollama is (default: OLLAMA_BASE_URL, or http://localhost:11434)
+--host URL               where Ollama is (default: OLLAMA_BASE_URL, or http://127.0.0.1:11434)
 --timeout 600            seconds to wait for one reply
 --csv FILE               where to append results
 --models-file FILE       the list --tier reads

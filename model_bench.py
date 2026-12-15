@@ -58,7 +58,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ALL_TESTS = ["speed", "triage", "notes", "agent"]
-VERSION = "2026.12.15"
+VERSION = "2026.12.15.2"
 
 # Where --submit sends results. MODEL_BENCH_URL overrides it, for testing.
 REPORT_URL = os.environ.get("MODEL_BENCH_URL", "https://model-bench.apps.chattr.io/api/reports")
@@ -419,6 +419,11 @@ def test_speed(client, model, options, think, args) -> list:
     time.sleep(1)
     load = client.chat(**quiet, messages=[{"role": "user", "content": "Say ok."}],
                        options={**options, "num_predict": 1})
+
+    # Warm up, untimed: the first tokens after a load can come far slower than the rest. On one graphics card the
+    # first model tested wrote at a tenth of its real speed, measured straight after loading.
+    client.chat(**quiet, messages=[{"role": "user", "content": "Count from 1 to 20."}],
+                options={**options, "num_predict": 32})
 
     # Writing speed and time to first token.
     write = client.chat_stream(**quiet, options={**options, "num_predict": 300 if args.full else 150}, messages=[{

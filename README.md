@@ -4,110 +4,15 @@ Measures what a computer can do with local [Ollama](https://ollama.com) models, 
 
 It is one Python file with no dependencies. It needs Python 3.9 or newer, which `uv` supplies if you don't have it, and Ollama running.
 
-- **Students:** follow [Run it on your laptop](#run-it-on-your-laptop). It's three steps and one command.
-- **Anyone measuring specific models:** see [Choosing the models yourself](#choosing-the-models-yourself).
-- **Collecting the class's results:** see [The report collector](#the-report-collector).
+**Students:** follow the instructions at <https://model-bench.apps.chattr.io>. That page is all you need.
 
-## Run it on your laptop
+The rest of this README is for anyone measuring models themselves or collecting the class's results.
 
-This tests a few small language models on your laptop and sends the course how well they ran. The results decide which models the labs use, so they need to come from laptops like yours, fast or slow.
+## How the student run works
 
-You'll type commands into a **terminal**:
+Students run one command, `uv run https://raw.githubusercontent.com/BYU-IS-456/model-bench/main/model_bench.py --student`, after installing Ollama and uv. Their instructions are `server/index.html`, which the collector serves at `/`; change them there.
 
-- **macOS:** press ⌘ Space, type `Terminal`, press Return.
-- **Windows:** open the Start menu, type `PowerShell`, and open **Windows PowerShell**.
-- **Linux:** you know where it is.
-
-To run a command, paste it into the terminal and press Enter (Return on a Mac).
-
-### Step 1: Install Ollama
-
-Ollama runs language models on your own computer. You'll use it all semester, so keep it afterwards.
-
-- **macOS or Windows:** download it from <https://ollama.com/download>, install it, and **open the Ollama app**. You'll see a small llama icon in the menu bar (Mac) or system tray (Windows) while it runs. If a chat window opens, you can close it; the icon stays.
-- **Linux:** run
-
-    ```bash
-    curl -fsSL https://ollama.com/install.sh | sh
-    ```
-
-    It asks for your password and sets Ollama up to start on its own.
-
-Check that it's running: open <http://localhost:11434> in your web browser. It should say **Ollama is running**.
-
-If you already installed Ollama with `mise`, it doesn't start by itself. Run `ollama serve` in its own terminal window and leave that window open until you're done.
-
-### Step 2: Install uv
-
-`uv` runs Python programs, and fetches Python too if your computer doesn't have it. If you already have it (`uv --version` prints a version), skip this step.
-
-- **macOS or Linux:**
-
-    ```bash
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-    ```
-
-- **Windows (PowerShell):**
-
-    ```powershell
-    powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-    ```
-
-Then **close the terminal and open a new one**, so it can find `uv`. Check with `uv --version`.
-
-### Step 3: Run the test
-
-Before you start:
-
-- **Plug your laptop in**, and don't let it go to sleep. Many laptops slow down on battery, and that would make the results look worse than your laptop really is.
-- **Use a good internet connection.** It downloads several models, one at a time, up to about 11 GB in all.
-- **Have at least 8 GB of free disk space.** Downloading models takes space on your computer, but the test deletes the models when you're done.
-- **Close other programs** that use a lot of memory or processor, like games or video calls. The test measures speed, and other programs slow it down.
-
-Then run this one command (the same on macOS, Windows and Linux):
-
-```bash
-uv run https://raw.githubusercontent.com/BYU-IS-456/model-bench/main/model_bench.py --student
-```
-
-It starts with the smallest model and works up. For each model it:
-
-1. downloads the model, if you don't already have it,
-2. measures its speed, then asks it to do three kinds of lab tasks, with and without "thinking",
-3. sends the results to the course,
-4. deletes the model if it downloaded it. Models you already had, like `qwen3:1.7b` from Lab 0, stay.
-
-**It's normal to see `WRONG` on many lines.** It's testing the model, not you or your laptop. Small models get things wrong a lot.
-
-How long it takes depends on your laptop and your internet. Each test stops starting new questions after 90 seconds. If a model is too slow on your laptop to be any use, it skips the rest of that model's tests and the bigger models. Either way, it finishes by itself and prints **Done. Thank you!** at the end.
-
-You can stop it at any time with **Ctrl+C**. The models it finished are already sent, and it deletes the model it was working on if it downloaded it.
-
-### What it sends
-
-After each model it sends:
-
-- your laptop's **processor, memory, graphics card, operating system and Ollama version**
-- each model's **scores and timings**, and each answer it gave to the test questions
-- a **random ID** for your laptop, kept in a `.model-bench` folder in your home folder, so that running it twice counts as one laptop, not two
-
-It does **not** send your name, your computer's name, your files, or anything else about you.
-
-It also writes the same results to two files in the folder you ran it from: `bench_results.csv` and `bench_results_items.csv`. You can delete them.
-
-### If something goes wrong
-
-**`Can't reach Ollama`**: Ollama isn't running. Open the Ollama app (macOS, Windows), or run `ollama serve` in another terminal window. Check <http://localhost:11434> again, then rerun the command.
-
-**`uv: command not found`, or `uv is not recognized`**: open a new terminal window after installing uv. If that doesn't help, run the install command from Step 2 again and read what it prints at the end.
-
-**`could not send the results`**: the results are saved on your laptop and sent the next time you run the command. Run it again once you're back online. It measures every model again, which is fine: your laptop still counts once.
-
-**`skipping ...: it needs about N GB of memory`**: that model is too big for your laptop. That's fine, and it's expected on laptops with 8 GB of memory.
-
-**Your laptop got hot, or the fans got loud**: that's normal while a model runs.
-
-**It stopped partway and a model is still on your disk**: run `ollama list` to see your models and `ollama rm <name>` to delete one. Keep `qwen3:1.7b`; the labs use it.
+With `--student`, the script runs `CLASS_MODELS` from the smallest up. For each model it downloads the model if it isn't installed, runs the quick suite, sends the results to the collector, and deletes the model if it downloaded it. It skips models that don't fit the laptop's memory or disk, and stops before bigger models once one is too slow (see [What it measures](#what-it-measures)). Reports that can't be sent are kept in `~/.model-bench/unsent.jsonl` and sent on the next run. `~/.model-bench/id` holds a random ID for the laptop, so a laptop that runs it twice counts once.
 
 ## Choosing the models yourself
 
@@ -196,6 +101,7 @@ Two files in the current folder are appended to on every run. Neither is committ
 
 | Path | What it is |
 |---|---|
+| `GET /` | The students' instructions, from `server/index.html` |
 | `POST /api/reports` | Where the script sends one model's results. Checked for shape and size; at most 120 an hour from one address |
 | `GET /summary` | Results by model, test and thinking setting, counting each laptop once per model (its latest run). Password |
 | `GET /export/results.csv` | One row per report and test, with the laptop's hardware. Password |

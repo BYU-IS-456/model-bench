@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test your laptop for IS 456</title>
+<style>
+  :root {
+    --paper: #f3f5f7;
+    --ink: #13233a;
+    --muted: #55657a;
+    --navy: #002e5d;
+    --link: #0057a8;
+    --rule: #d5dce4;
+    --note: #fff3c4;
+    --serif: Charter, "Bitstream Charter", "Sitka Text", Cambria, Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.6 var(--sans);
+  }
+  main { max-width: 42rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+  h1, h2 { font-family: var(--serif); font-weight: 700; line-height: 1.2; }
+  h1 { font-size: 2.4rem; margin: 0 0 1rem; color: var(--navy); }
+  h2 { font-size: 1.5rem; margin: 3rem 0 .75rem; }
+  h3 { font-size: 1.05rem; margin: 1.5rem 0 .25rem; }
+  p, ul, ol, dl { margin: 0 0 1rem; }
+  li { margin-bottom: .35rem; }
+  a { color: var(--link); text-underline-offset: 2px; }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+  .lead { font-size: 1.15rem; }
+  kbd { font: inherit; font-weight: 600; }
+  code { font-family: var(--mono); font-size: .9em; background: #e3e8ee; padding: .1em .3em; border-radius: 3px; }
+
+  /* The operating system switch */
+  .os {
+    margin: 2rem 0 0;
+    padding: 1rem 1.1rem 1.1rem;
+    background: #fff;
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+  }
+  .os p { margin: 0 0 .6rem; font-weight: 600; }
+  .os-buttons { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .os button {
+    font: 600 1rem var(--sans);
+    padding: .55rem 1.1rem;
+    border: 2px solid var(--navy);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--navy);
+    cursor: pointer;
+  }
+  .os button[aria-pressed="true"] { background: var(--navy); color: #fff; }
+  .no-js .os { display: none; }
+
+  /* Steps: big numerals that hang in the margin on wide screens */
+  .step { position: relative; }
+  .step > h2 { display: flex; align-items: baseline; gap: .6rem; }
+  .step > h2 .n {
+    font-size: 2.6rem;
+    line-height: 1;
+    color: var(--navy);
+    min-width: 1.4ch;
+  }
+  @media (min-width: 60rem) {
+    .step > h2 .n { position: absolute; left: -3.5rem; }
+  }
+
+  /* Text for one operating system */
+  [data-for] .label { display: none; font-weight: 700; }
+  body.all [data-for] .label { display: inline; }
+  body.all [data-for] p.label { display: block; margin-bottom: 0; }
+  body.mac [data-for]:not([data-for~="mac"]),
+  body.win [data-for]:not([data-for~="win"]),
+  body.linux [data-for]:not([data-for~="linux"]) { display: none; }
+
+  /* Commands */
+  .cmd { position: relative; margin: .5rem 0 1.25rem; }
+  .cmd pre {
+    margin: 0;
+    padding: 1rem 1.1rem;
+    padding-right: 5.5rem;
+    background: var(--navy);
+    color: #fff;
+    border-radius: 8px;
+    font: 15px/1.5 var(--mono);
+    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cmd.big pre { font-size: 16px; padding-top: 1.25rem; padding-bottom: 1.25rem; }
+  .cmd button {
+    position: absolute; top: .6rem; right: .6rem;
+    font: 600 .85rem var(--sans);
+    padding: .35rem .7rem;
+    border: 1px solid #8fa6c4;
+    border-radius: 5px;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+  }
+  .cmd button:hover { background: #ffffff1f; }
+
+  .note { background: var(--note); padding: .8rem 1rem; border-radius: 6px; }
+  .output {
+    font-family: var(--mono); font-size: .95em; font-weight: 700;
+    background: #e3e8ee; padding: .05em .35em; border-radius: 3px;
+  }
+
+  dt { font-weight: 700; margin-top: 1.1rem; }
+  dd { margin: .2rem 0 0; }
+
+  footer {
+    margin-top: 3.5rem; padding-top: 1.25rem;
+    border-top: 1px solid var(--rule);
+    color: var(--muted); font-size: .95rem;
+  }
+
+  @media (max-width: 30rem) {
+    body { font-size: 16px; }
+    h1 { font-size: 2rem; }
+    main { padding-top: 2rem; }
+  }
+</style>
+</head>
+<body class="all no-js">
+<main>
+
+<h1>Test your laptop for IS&nbsp;456</h1>
+
+<p class="lead">This tests a few small language models on your laptop and sends the course how well they ran. The results decide which models the labs use, so they need to come from laptops like yours, fast or slow.</p>
+
+<p>It takes three steps and one command. Leave this page open while you work through it.</p>
+
+<div class="os" aria-label="Choose your computer">
+  <p id="os-question">Which computer are you using?</p>
+  <div class="os-buttons" role="group" aria-labelledby="os-question">
+    <button type="button" data-os="mac" aria-pressed="false">Mac</button>
+    <button type="button" data-os="win" aria-pressed="false">Windows</button>
+    <button type="button" data-os="linux" aria-pressed="false">Linux</button>
+  </div>
+</div>
+
+<h2>Open a terminal</h2>
+
+<p>You'll type commands into a terminal.</p>
+
+<p data-for="mac"><span class="label">Mac: </span>Press <kbd>⌘ Space</kbd>, type <strong>Terminal</strong> and press Return.</p>
+<p data-for="win"><span class="label">Windows: </span>Open the Start menu, type <strong>PowerShell</strong> and open <strong>Windows PowerShell</strong>.</p>
+<p data-for="linux"><span class="label">Linux: </span>Open your usual terminal.</p>
+
+<p>To run a command, click <strong>Copy</strong> next to it, paste it into the terminal and press <span data-for="mac">Return</span><span data-for="win linux">Enter</span>.</p>
+
+<section class="step">
+<h2><span class="n">1</span> Install Ollama</h2>
+
+<p>Ollama runs language models on your own computer. You'll use it all semester, so keep it afterwards.</p>
+
+<div data-for="mac win">
+  <p><span class="label">Mac and Windows: </span>Download Ollama from <a href="https://ollama.com/download">ollama.com/download</a>, install it, and <strong>open the Ollama app</strong>. While it runs you'll see a small llama icon in the <span data-for="mac">menu bar at the top of the screen</span><span data-for="win">system tray, next to the clock</span>. If a chat window opens, you can close it; the icon stays.</p>
+</div>
+
+<div data-for="linux">
+  <p><span class="label">Linux: </span>Run this. It asks for your password and sets Ollama up to start on its own.</p>
+  <div class="cmd"><pre>curl -fsSL https://ollama.com/install.sh | sh</pre></div>
+</div>
+
+<p>Check that it's running: open <a href="http://localhost:11434" target="_blank" rel="noopener">localhost:11434</a> in a new browser tab. It should say <span class="output">Ollama is running</span>.</p>
+
+<p>If you installed Ollama with <code>mise</code>, it doesn't start by itself. Run <code>ollama serve</code> in its own terminal window, and leave that window open until you're done.</p>
+</section>
+
+<section class="step">
+<h2><span class="n">2</span> Install uv</h2>
+
+<p><code>uv</code> runs Python programs, and fetches Python too if your computer doesn't have it. If you already have it, skip this step: <code>uv --version</code> prints a version number.</p>
+
+<div data-for="mac linux">
+  <p class="label">Mac or Linux:</p>
+  <div class="cmd"><pre>curl -LsSf https://astral.sh/uv/install.sh | sh</pre></div>
+</div>
+
+<div data-for="win">
+  <p class="label">Windows:</p>
+  <div class="cmd"><pre>powershell -ExecutionPolicy ByPass -c "irm https://<wbr>astral.sh/<wbr>uv/<wbr>install.ps1 | iex"</pre></div>
+</div>
+
+<p>Then <strong>close the terminal and open a new one</strong>, so it can find <code>uv</code>. Check that it worked with <code>uv --version</code>.</p>
+</section>
+
+<section class="step">
+<h2><span class="n">3</span> Run the test</h2>
+
+<p>Before you start:</p>
+<ul>
+  <li><strong>Plug your laptop in</strong>, and don't let it go to sleep. Many laptops slow down on battery, which would make yours look slower than it is.</li>
+  <li><strong>Use a good internet connection.</strong> It downloads several models, one at a time, up to about 11&nbsp;GB in all.</li>
+  <li><strong>Have at least 8&nbsp;GB of free disk space.</strong> Downloading models takes space on your computer, but the test deletes the models when you're done.</li>
+  <li><strong>Close programs that use a lot of memory or processor</strong>, like games or video calls. They slow the test down.</li>
+</ul>
+
+<p>Then run this command:</p>
+<div class="cmd big"><pre>uv run https://<wbr>raw.githubusercontent.com/<wbr>BYU-IS-456/<wbr>model-bench/<wbr>main/<wbr>model_bench.py --student</pre></div>
+
+<p>It starts with the smallest model and works up. For each model it:</p>
+<ol>
+  <li>downloads the model, if you don't already have it,</li>
+  <li>measures how fast it runs, then gives it three kinds of lab tasks, with and without "thinking",</li>
+  <li>sends the results to the course,</li>
+  <li>deletes the model if it downloaded it. Models you already had, like <code>qwen3:1.7b</code> from Lab&nbsp;0, stay.</li>
+</ol>
+
+<p class="note"><strong>It's normal to see <code>WRONG</code> on many lines.</strong> It's testing the model, not you or your laptop. Small models get things wrong a lot.</p>
+
+<p>How long it takes depends on your laptop and your internet. Each test stops after about 90 seconds, and if a model is too slow on your laptop to be any use, it skips that model's other tests and the bigger models. Either way it finishes by itself, and prints <span class="output">Done. Thank you!</span> at the end.</p>
+
+<p>You can stop it at any time with <kbd>Ctrl+C</kbd>. The models it finished are already sent, and it deletes the model it was working on if it downloaded it.</p>
+</section>
+
+<h2>What it sends</h2>
+
+<p>After each model it sends:</p>
+<ul>
+  <li>your laptop's <strong>processor, memory, graphics card, operating system and Ollama version</strong>,</li>
+  <li>each model's <strong>scores and timings</strong>, and the answers it gave to the test questions,</li>
+  <li>a <strong>random ID</strong> for your laptop, kept in a <code>.model-bench</code> folder in your home folder, so that running it twice counts as one laptop, not two.</li>
+</ul>
+<p>It does <strong>not</strong> send your name, your computer's name, your files, or anything else about you.</p>
+<p>It also saves the same results in two files in the folder you ran it from, <code>bench_results.csv</code> and <code>bench_results_items.csv</code>. You can delete them.</p>
+
+<h2>If something goes wrong</h2>
+
+<dl>
+  <dt><span class="output">Can't reach Ollama</span></dt>
+  <dd>Ollama isn't running. <span data-for="mac win">Open the Ollama app.</span> <span data-for="linux">Run <code>ollama serve</code> in another terminal window.</span> Check <a href="http://localhost:11434" target="_blank" rel="noopener">localhost:11434</a> again, then run the command again.</dd>
+
+  <dt><span class="output">uv: command not found</span> or <span class="output">uv is not recognized</span></dt>
+  <dd>Open a new terminal window after installing uv. If that doesn't help, run the install command from step&nbsp;2 again and read what it prints at the end.</dd>
+
+  <dt><span class="output">could not send the results</span></dt>
+  <dd>The results are saved on your laptop and sent the next time you run the command. Run it again once you're back online. It measures every model again, which is fine: your laptop still counts once.</dd>
+
+  <dt><span class="output">skipping … it needs about N GB of memory</span></dt>
+  <dd>That model is too big for your laptop. That's expected on laptops with 8&nbsp;GB of memory, and it's a useful result.</dd>
+
+  <dt>Your laptop got hot, or the fans got loud</dt>
+  <dd>That's normal while a model runs.</dd>
+
+  <dt>It stopped partway and a model is still on your disk</dt>
+  <dd>Run <code>ollama list</code> to see your models and <code>ollama rm</code> followed by a model's name to delete one. Keep <code>qwen3:1.7b</code>; the labs use it.</dd>
+</dl>
+
+<footer>
+  <p>The script, what it measures and how the results are kept are described in the <a href="https://github.com/BYU-IS-456/model-bench">model-bench repository on GitHub</a>.</p>
+</footer>
+
+</main>
+<script>
+(function () {
+  var body = document.body;
+  body.classList.remove("no-js");
+  var buttons = document.querySelectorAll(".os button");
+
+  function choose(os) {
+    body.classList.remove("all", "mac", "win", "linux");
+    body.classList.add(os);
+    buttons.forEach(function (b) { b.setAttribute("aria-pressed", String(b.dataset.os === os)); });
+    try { localStorage.setItem("model-bench-os", os); } catch (e) {}
+  }
+
+  function guess() {
+    var p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "") + " " + navigator.userAgent;
+    if (/Win/i.test(p)) return "win";
+    if (/Mac/i.test(p) && !/iPhone|iPad/i.test(p)) return "mac";
+    if (/Linux|X11/i.test(p) && !/Android/i.test(p)) return "linux";
+    return null;
+  }
+
+  buttons.forEach(function (b) { b.addEventListener("click", function () { choose(b.dataset.os); }); });
+  var saved = null;
+  try { saved = localStorage.getItem("model-bench-os"); } catch (e) {}
+  var first = saved || guess();
+  if (first) choose(first);
+
+  document.querySelectorAll(".cmd").forEach(function (box) {
+    var pre = box.querySelector("pre");
+    var button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Copy";
+    button.setAttribute("aria-label", "Copy command");
+    button.addEventListener("click", function () {
+      var text = pre.textContent;
+      var done = function () {
+        button.textContent = "Copied";
+        setTimeout(function () { button.textContent = "Copy"; }, 2000);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done, function () { select(pre); });
+      } else {
+        select(pre);
+      }
+    });
+    box.appendChild(button);
+  });
+
+  function select(node) {
+    var range = document.createRange();
+    range.selectNodeContents(node);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+})();
+</script>
+</body>
+</html>

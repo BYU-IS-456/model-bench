@@ -1,4 +1,5 @@
 import base64
+import http.client
 import json
 import tempfile
 import unittest
@@ -44,7 +45,8 @@ class CollectorTest(unittest.TestCase):
             with urllib.request.urlopen(request) as response:
                 return response.status, response.read().decode()
         except urllib.error.HTTPError as error:
-            return error.code, error.read().decode()
+            with error:
+                return error.code, error.read().decode()
 
     def test_stores_a_report_once(self):
         self.assertEqual(self.request("/api/reports", report())[0], 201)
@@ -59,13 +61,25 @@ class CollectorTest(unittest.TestCase):
             {**report(), "rows": []},
             {**report(), "rows": [{"nested": {"a": 1}}]},
             {**report(), "machine": "laptop"},
-            {**report(), "items": [{"got": "x" * 5000}]},
+            {**report(), "items": [{"test": "notes", "think": "off", "got": "x" * 5000}]},
+            {**report(), "rows": [{"test": "triage", "think": "off", "correct": "3", "total": 8}]},  # text, not a number
+            {**report(), "rows": [{"test": "<script>", "think": "off"}]},
+            {**report(), "rows": [{"think": "off", "correct": 3}]},  # no test
+            {**report(), "rows": [{"test": "notes", "think": "off", "=cmd": 1}]},  # a field name a spreadsheet would run
             [1, 2, 3],
         ]
         for body in bad:
             self.assertEqual(self.request("/api/reports", body)[0], 400, body if not isinstance(body, dict) else body.keys())
         self.assertEqual(self.request("/api/reports", raw=b"{not json")[0], 400)
-        self.assertEqual(self.request("/api/reports", raw=b"x" * 1_000_001)[0], 413)
+        # Too big: refused on its stated size, before any of it is read.
+        conn = http.client.HTTPConnection(self.collector.url.split("//")[1])
+        conn.putrequest("POST", "/api/reports")
+        conn.putheader("Content-Length", "1000001")
+        conn.endheaders()
+        response = conn.getresponse()
+        response.read()
+        conn.close()
+        self.assertEqual(response.status, 413)
         self.assertEqual(self.collector.reports(), [])
 
     def test_pages_need_the_password(self):
@@ -84,6 +98,13 @@ class CollectorTest(unittest.TestCase):
         self.assertIn("2 computers", page)
         self.assertIn("31.5", page)  # the speed table
         self.assertIn("87.5%", page)  # median of 6/8 and 8/8; the first run (2/8) is replaced by the second
+
+    def test_exports_cannot_carry_spreadsheet_formulas(self):
+        sent = report()
+        sent["items"][0]["got"] = '=HYPERLINK("http://example.com","click")'
+        self.request("/api/reports", sent)
+        items = self.request("/export/items.csv", password=ADMIN_TOKEN)[1]
+        self.assertIn("'=HYPERLINK", items)
 
     def test_exports(self):
         self.request("/api/reports", report())

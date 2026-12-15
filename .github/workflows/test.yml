@@ -18,9 +18,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
+      # uv, as students use it; it also has Python versions setup-python has dropped.
+      - uses: astral-sh/setup-uv@v6
       - name: Unit tests
         working-directory: tests
-        run: python -W error::ResourceWarning -m unittest -v
+        run: uv run --no-project --python ${{ matrix.python }} python -W error::ResourceWarning -m unittest -v

@@ -118,11 +118,34 @@ def load_reports(latest_only=False) -> list:
 SCALAR = (str, int, float, bool, type(None))
 
 
-def flat(value, max_keys=60) -> bool:
-    """A dict of short names to plain values: what every part of a report is."""
-    return (isinstance(value, dict) and len(value) <= max_keys
-            and all(isinstance(k, str) and len(k) <= 64 for k in value)
-            and all(isinstance(v, SCALAR) and (not isinstance(v, str) or len(v) <= 2000) for v in value.values()))
+NUMBERS = {"correct", "total", "skipped", "invalid", "errors", "sec_median", "sec_max", "out_tokens_avg",
+           "model_calls_avg", "tool_calls_avg", "memory_gb", "gpu_percent", "num_ctx", "load_s", "ttft_s", "gen_tok_s",
+           "prompt_tok_s", "long_prompt_tokens", "long_prompt_s", "seconds", "out_tokens", "ram_gb", "threads"}
+CHOICES = {"test": set(ALL_TESTS), "think": {"off", "on", "n/a"}, "suite": {"quick", "full", None}}
+
+
+def flat(value, max_keys=60, choices=True) -> bool:
+    """A dict of field names to plain values: what every part of a report is.
+
+    Fields the summary does arithmetic on must be numbers, and fields it groups
+    by must be one of the values the script sends, so no report can break it.
+    """
+    if not isinstance(value, dict) or len(value) > max_keys:
+        return False
+    for key, v in value.items():
+        if not isinstance(key, str) or not re.fullmatch(r"[a-z0-9_]{1,64}", key):
+            return False
+        if not isinstance(v, SCALAR) or (isinstance(v, str) and len(v) > 2000):
+            return False
+        if key in NUMBERS and v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
+            return False
+        if choices and key in CHOICES and v not in CHOICES[key]:
+            return False
+    return True
+
+
+def has(row: dict, *keys) -> bool:
+    return all(row.get(k) is not None for k in keys)
 
 
 def problem(report) -> str:
@@ -133,15 +156,17 @@ def problem(report) -> str:
         return "run_id: expected 8 to 64 letters, digits or dashes"
     if not isinstance(report.get("model"), str) or not 0 < len(report["model"]) <= 200:
         return "model: expected a model name"
-    if not flat(report.get("machine")):
+    if not flat(report.get("machine"), choices=False):
         return "machine: expected an object of plain values"
-    if "settings" in report and not flat(report["settings"]):
+    if "settings" in report and not flat(report["settings"], choices=False):
         return "settings: expected an object of plain values"
     rows, items = report.get("rows"), report.get("items", [])
-    if not isinstance(rows, list) or not 0 < len(rows) <= 50 or not all(flat(r) for r in rows):
-        return "rows: expected 1 to 50 objects of plain values"
-    if not isinstance(items, list) or len(items) > 1000 or not all(flat(i) for i in items):
-        return "items: expected up to 1,000 objects of plain values"
+    if (not isinstance(rows, list) or not 0 < len(rows) <= 50
+            or not all(flat(r) and has(r, "test", "think") for r in rows)):
+        return "rows: expected 1 to 50 results, each with a known test and thinking setting"
+    if (not isinstance(items, list) or len(items) > 1000
+            or not all(flat(i) and has(i, "test", "think") for i in items)):
+        return "items: expected up to 1,000 items, each with a known test and thinking setting"
     return ""
 
 
@@ -195,9 +220,8 @@ def results_table(reports) -> list:
     rows = []
     for report in reports:
         for row in report["rows"]:
-            rows.append({"received_at": report["received_at"], "run_id": report["run_id"],
-                         "script_version": report.get("script_version"), **report["machine"], "model": report["model"],
-                         **row})
+            rows.append({**row, **report["machine"], "received_at": report["received_at"], "run_id": report["run_id"],
+                         "script_version": report.get("script_version"), "model": report["model"]})
     return rows
 
 
@@ -205,10 +229,20 @@ def items_table(reports) -> list:
     rows = []
     for report in reports:
         for item in report.get("items", []):
-            rows.append({"received_at": report["received_at"], "run_id": report["run_id"],
+            rows.append({**item, "received_at": report["received_at"], "run_id": report["run_id"],
                          "script_version": report.get("script_version"),
-                         "machine_id": report["machine"].get("machine_id"), "model": report["model"], **item})
+                         "machine_id": report["machine"].get("machine_id"), "model": report["model"]})
     return rows
+
+
+def spreadsheet_safe(value):
+    """Text a spreadsheet would run as a formula (=, +, -, @ first) gets a leading quote, so it shows as text.
+
+    Models' answers end up in these files, and so could anything a sender makes up.
+    """
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
 
 
 def to_csv(rows: list, columns: list) -> bytes:
@@ -216,7 +250,7 @@ def to_csv(rows: list, columns: list) -> bytes:
     out = io.StringIO()
     writer = csv.DictWriter(out, fieldnames=columns + extra, extrasaction="ignore")
     writer.writeheader()
-    writer.writerows(rows)
+    writer.writerows({k: spreadsheet_safe(v) for k, v in row.items()} for row in rows)
     return out.getvalue().encode("utf-8")
 
 
@@ -273,7 +307,7 @@ def summary_page() -> bytes:
                           median([r.get("gen_tok_s") for r in rows]), percentile([r.get("gen_tok_s") for r in rows], 0.1),
                           median([r.get("prompt_tok_s") for r in rows]), median([r.get("load_s") for r in rows])))
         else:
-            scores = [100 * r["correct"] / r["total"] for r in rows if r.get("total")]
+            scores = [100 * r["correct"] / r["total"] for r in rows if r.get("total") and r.get("correct") is not None]
             tasks.append((model, suite, test, think, len(rows), with_unit(median(scores), "%"),
                           median([r.get("sec_median") for r in rows]), percentile([r.get("sec_median") for r in rows], 0.9),
                           sum(1 for r in rows if r.get("skipped"))))

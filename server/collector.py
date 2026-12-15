@@ -103,7 +103,7 @@ def save(report: dict) -> bool:
 
 def computer(report: dict) -> str:
     """Which computer sent a report: its machine_id, or the run's id if it had none."""
-    return report["machine"].get("machine_id") or report["run_id"]
+    return str(report["machine"].get("machine_id") or report["run_id"])
 
 
 def load_reports(latest_only=False) -> list:
@@ -178,6 +178,10 @@ def problem(report) -> str:
         return "model: expected a model name"
     if not flat(report.get("machine"), choices=False):
         return "machine: expected an object of plain values"
+    if not (report["machine"].get("machine_id") is None
+            or isinstance(report["machine"]["machine_id"], str)
+            and re.fullmatch(r"[A-Za-z0-9-]{1,64}", report["machine"]["machine_id"])):
+        return "machine_id: expected up to 64 letters, digits or dashes"
     if "settings" in report and not flat(report["settings"], choices=False):
         return "settings: expected an object of plain values"
     rows, items = report.get("rows"), report.get("items", [])

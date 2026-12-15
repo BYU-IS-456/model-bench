@@ -62,6 +62,8 @@ class CollectorTest(unittest.TestCase):
             {**report(), "rows": []},
             {**report(), "rows": [{"nested": {"a": 1}}]},
             {**report(), "machine": "laptop"},
+            {**report(), "machine": {**report()["machine"], "machine_id": 5}},  # the summary escapes it as text
+            {**report(), "machine": {**report()["machine"], "machine_id": "<b>x</b>"}},
             {**report(), "items": [{"test": "notes", "think": "off", "got": "x" * 5000}]},
             {**report(), "rows": [{"test": "triage", "think": "off", "correct": "3", "total": 8}]},  # text, not a number
             {**report(), "rows": [{"test": "<script>", "think": "off"}]},

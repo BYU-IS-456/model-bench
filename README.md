@@ -35,7 +35,7 @@ Ollama runs language models on your own computer. You'll use it all semester, so
 
 Check that it's running: open <http://localhost:11434> in your web browser. It should say **Ollama is running**.
 
-If you already installed Ollama with `mise` (in Lab 0), it doesn't start by itself. Run `ollama serve` in its own terminal window and leave that window open until you're done.
+If you already installed Ollama with `mise`, it doesn't start by itself. Run `ollama serve` in its own terminal window and leave that window open until you're done.
 
 ### Step 2: Install uv
 
@@ -60,8 +60,8 @@ Then **close the terminal and open a new one**, so it can find `uv`. Check with 
 Before you start:
 
 - **Plug your laptop in**, and don't let it go to sleep. Many laptops slow down on battery, and that would make the results look worse than your laptop really is.
-- **Use a good internet connection.** It downloads several models, one at a time, up to about 11 GB in all. Home internet is better than campus Wi-Fi.
-- **Have at least 8 GB of free disk space.** Each model is deleted again once it has been measured.
+- **Use a good internet connection.** It downloads several models, one at a time, up to about 11 GB in all.
+- **Have at least 8 GB of free disk space.** Downloading models takes space on your computer, but the test deletes the models when you're done.
 - **Close other programs** that use a lot of memory or processor, like games or video calls. The test measures speed, and other programs slow it down.
 
 Then run this one command (the same on macOS, Windows and Linux):
@@ -77,7 +77,7 @@ It starts with the smallest model and works up. For each model it:
 3. sends the results to the course,
 4. deletes the model if it downloaded it. Models you already had, like `qwen3:1.7b` from Lab 0, stay.
 
-**It's normal to see `WRONG` on many lines.** It's testing the model, not you or your laptop. Small models get a lot wrong.
+**It's normal to see `WRONG` on many lines.** It's testing the model, not you or your laptop. Small models get things wrong a lot.
 
 How long it takes depends on your laptop and your internet. Each test stops starting new questions after 90 seconds. If a model is too slow on your laptop to be any use, it skips the rest of that model's tests and the bigger models. Either way, it finishes by itself and prints **Done. Thank you!** at the end.
 
